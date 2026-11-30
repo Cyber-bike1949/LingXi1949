@@ -14,7 +14,17 @@ test('task keeps its project binding while new tasks use the changed default', (
   const root = mkdtempSync(join(tmpdir(), 'lingxi-binding-test-'));
   const home = join(root, 'home'); const projectPath = join(root, 'project.json');
   const remote = join(root, 'remote.mjs'); const log = join(root, 'sessions.log');
-  writeFileSync(remote, "import {appendFileSync} from 'node:fs';const a=process.argv.slice(2);appendFileSync(" + JSON.stringify(log) + ",a[a.indexOf('--session')+1]+'\\n');console.log(JSON.stringify({status:'SUCCESS',exitCode:0,stdout:'ok',stderr:''}));");
+  const identityFile = join(root, 'identity.json');
+  writeFileSync(identityFile, JSON.stringify({DEVICE_A:'device-a',DEVICE_B:'device-b'}));
+  writeFileSync(remote, `
+import {appendFileSync,readFileSync} from 'node:fs';
+const a=process.argv.slice(2);const value=k=>a[a.indexOf(k)+1];const session=value('--session');
+const deviceId=JSON.parse(readFileSync(${JSON.stringify(identityFile)},'utf8'))[session];
+const b={session,deviceId,workDir:'/work/root',shell:'/bin/sh'};
+if(a[0]==='binding'){console.log(JSON.stringify(b));process.exit(0);}
+if(value('--expected-device')!==b.deviceId||value('--expected-workdir')!==b.workDir||value('--expected-shell')!==b.shell){console.error('SESSION_BINDING_MISMATCH');process.exit(1);}
+appendFileSync(${JSON.stringify(log)},session+'\\n');console.log(JSON.stringify({status:'SUCCESS',exitCode:0,stdout:'ok',stderr:''}));
+`);
   const project = {repository:'owner/test',developmentBranchPattern:'feat/{taskId}',commands:['test'],runtime:{
     remote:{lingxiCli:remote,session:'DEVICE_A',worktreeRoot:'/work',shellKind:'posix'},
     agent:{executable:'dummy',args:[],target:'remote'},workflows:{required:[],rc:{workflow:'rc.yml',required:[]}}
@@ -41,6 +51,12 @@ test('task keeps its project binding while new tasks use the changed default', (
   assert.notEqual(deniedAgent.status,0);
   assert.match(deniedAgent.stderr,/TASK_AGENT_OVERRIDE_NOT_ALLOWED/);
   ok('task-agent-run','--home',home,'--id','TASK-B','--role','developer');
+  assert.deepEqual(readFileSync(log,'utf8').trim().split(/\r?\n/),['DEVICE_A','DEVICE_A','DEVICE_B','DEVICE_B']);
+  writeFileSync(identityFile, JSON.stringify({DEVICE_A:'device-other',DEVICE_B:'device-b'}));
+  const changed=invoke('task-remote-exec','--home',home,'--id','TASK-A','--lingxi-cli',remote,'--session','DEVICE_A','--remote-command','echo test');
+  assert.equal(changed.status,0,changed.stderr);
+  assert.equal(JSON.parse(changed.stdout).exitCode,1);
+  assert.match(JSON.parse(changed.stdout).stderr,/SESSION_BINDING_MISMATCH/);
   assert.deepEqual(readFileSync(log,'utf8').trim().split(/\r?\n/),['DEVICE_A','DEVICE_A','DEVICE_B','DEVICE_B']);
   project.runtime.agent = { executable:'codex', args:['exec','-'], target:'local',
     mcp:{name:'lingxi',command:process.execPath,serverArgs:[remote,'serve','--session','DEVICE_A']} };

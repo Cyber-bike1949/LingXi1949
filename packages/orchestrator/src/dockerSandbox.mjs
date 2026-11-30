@@ -50,8 +50,8 @@ export async function runDockerAgent({ config, agent, args, prompt, remote, stat
     const homeIndex = agent.mcp.serverArgs.indexOf('--home');
     bridge = await startAiBridge({
       socketPath: join(socketDir, 'mcp.sock'), node: process.execPath, cli: remote.lingxiCli,
-      home: homeIndex < 0 ? join(homedir(), '.lingxi-mcp') : agent.mcp.serverArgs[homeIndex + 1],
-      session: remote.session,
+      home: remote.home ?? (homeIndex < 0 ? join(homedir(), '.lingxi-mcp') : agent.mcp.serverArgs[homeIndex + 1]),
+      session: remote.session, expectedBinding: remote.binding,
     });
     const mcp = { ...agent.mcp, command: '/usr/local/bin/node', serverArgs: ['/lingxi/proxy.mjs', '--socket', '/bridge/mcp.sock'] };
     const containerArgs = [...args];

@@ -42,7 +42,13 @@ async function prepare(target, name) {
   const paired = await cli(home, 'pair', '--name', name, '--ticket-file', ticket);
   const selected = await cli(home, 'select', '--device', paired.deviceId, '--workdir', target.work, '--shell', process.platform === 'win32' ? process.env.ComSpec : '/bin/sh');
   assert.equal(selected.deviceId, paired.deviceId);
-  const child = spawn(process.execPath, [cliPath, 'serve', '--session', selected.session, '--home', home, '--loopback', 'true'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const pinned = await cli(home, 'binding', '--session', selected.session);
+  assert.equal(pinned.deviceId, paired.deviceId);
+  assert.equal(pinned.workDir, selected.workDir);
+  assert.equal(pinned.shell, selected.shell);
+  await assert.rejects(cli(home, 'exec', '--session', selected.session, '--command', 'echo SHOULD_NOT_RUN', '--expected-device', 'wrong-device'), /SESSION_BINDING_MISMATCH/);
+  const child = spawn(process.execPath, [cliPath, 'serve', '--session', selected.session, '--home', home, '--loopback', 'true',
+    '--expected-device', pinned.deviceId, '--expected-workdir', pinned.workDir, '--expected-shell', pinned.shell], { stdio: ['pipe', 'pipe', 'pipe'] });
   children.push(child);
   let logs = ''; child.stderr.on('data', bytes => { logs += bytes; });
   const pending = new Map(); let nextId = 0;

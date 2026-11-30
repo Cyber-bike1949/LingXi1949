@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runProcess } from '../src/process.mjs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 
 const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
 const sha = 'a'.repeat(40);
@@ -20,6 +22,8 @@ test('runs an approved task through RC gates, automatic formal release, and arti
   executable(remote, `
 const args=process.argv.slice(2); const command=args[args.indexOf('--command')+1] ?? '';
 if(args[0]==='config'){ console.log(JSON.stringify({ok:true})); process.exit(0); }
+if(args[0]==='binding'){const session=args[args.indexOf('--session')+1];console.log(JSON.stringify({session,deviceId:'test-device',workDir:'/work',shell:'/bin/sh'}));process.exit(0);}
+if(args[args.indexOf('--expected-device')+1]!=='test-device'||args[args.indexOf('--expected-workdir')+1]!=='/work'||args[args.indexOf('--expected-shell')+1]!=='/bin/sh'){console.error('BINDING_NOT_PINNED');process.exit(1);}
 const sha='${sha}'; const stdout=command.includes('rev-parse HEAD') ? 'HEAD:'+sha+'\\nREMOTE:'+sha+'\\n' : 'ok\\n';
 console.log(JSON.stringify({status:'SUCCESS',exitCode:0,stdout,stderr:''}));`);
   executable(gh, `
@@ -52,4 +56,46 @@ process.exit(0);`);
   assert.equal(result.events.some(event => event.type === 'TASK_MIRROR_FAILED'), false);
   assert.equal(result.artifacts.length, 1);
   assert.match(result.artifacts[0].sha, /^[0-9a-f]{64}$/);
+});
+
+test('authenticated CLI server creates tasks using a captured device binding', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'lingxi-web-binding-')); const home = join(root, 'home');
+  const remote = join(root, 'remote.mjs'); const gh = join(root, process.platform === 'win32' ? 'gh.exe' : 'gh'); const project = join(root, 'project.json');
+  executable(remote, `
+const args=process.argv.slice(2); const session=args[args.indexOf('--session')+1];
+if(args[0]==='binding'){console.log(JSON.stringify({session,deviceId:'device-a',workDir:'/work',shell:'/bin/sh'}));process.exit(0);}
+if(args[0]==='config'){console.log('{}');process.exit(0);}
+if(args[args.indexOf('--expected-device')+1]!=='device-a'){process.exit(1);}
+console.log(JSON.stringify({status:'SUCCESS',exitCode:0,stdout:'ok',stderr:''}));`);
+  copyFileSync(process.execPath, gh); chmodSync(gh, 0o700);
+  const preload=join(root,'gh-preload.cjs');
+  writeFileSync(preload, `if (process.execPath === ${JSON.stringify(gh)}) { console.log('${sha}'); process.exit(0); }`);
+  writeFileSync(project, JSON.stringify({repository:'owner/example',developmentBranchPattern:'feat/{taskId}',commands:['true'],runtime:{
+    remote:{lingxiCli:remote,session:'session-a',worktreeRoot:'/work'}, agent:{executable:'dummy',args:[],target:'remote'}, gh,
+    workflows:{required:['CI'],rc:{workflow:'rc.yml',required:['RC']}}
+  }}));
+  const token = 'test-token-'.repeat(4);
+  const child = spawn(process.execPath,[cli,'serve','--home',home,'--project',project,'--port','0'],{
+    env:{...process.env,LINGXI_ORCHESTRATOR_TOKEN:token,NODE_OPTIONS: '--require="'+preload.replaceAll('\\','/')+'"'},stdio:['ignore','pipe','pipe']
+  });
+  let stdout=''; let stderr='';
+  child.stdout.on('data', chunk => { stdout += chunk; }); child.stderr.on('data', chunk => { stderr += chunk; });
+  try {
+    const deadline=Date.now()+15000; let address;
+    while (!address && Date.now()<deadline) {
+      if (child.exitCode !== null) throw new Error('server exited: '+stderr);
+      address=stdout.match(/"listening":\s*"([^"]+)"/)?.[1];
+      if (!address) await new Promise(resolve=>setTimeout(resolve,25));
+    }
+    assert.ok(address,stdout+'\n'+stderr);
+    const response=await fetch(address+'/tasks',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},
+      body:JSON.stringify({title:'test',approvedBy:'tester',requirement:'requirement',testCases:'cases',confirmed:true})});
+    const result=await response.json();
+    assert.equal(response.status,201,JSON.stringify(result));
+    const show=await runProcess(process.execPath,[cli,'task-show','--home',home,'--id',result.id]);
+    assert.equal(show.exitCode,0,show.stderr);
+    assert.equal(JSON.parse(show.stdout).task.repository,'owner/example');
+  } finally {
+    if (child.exitCode === null) { const exited=once(child,'exit'); child.kill('SIGTERM'); await exited; }
+  }
 });

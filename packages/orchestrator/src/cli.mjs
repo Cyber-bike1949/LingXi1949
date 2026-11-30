@@ -7,7 +7,8 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OrchestratorStore } from './store.mjs';
 import { joinRemotePath, readProject, runtimeConfig, sha256File, taskPrompt } from './project.mjs';
-import { decodeLingxiResult, runLingxiCommand } from './remote.mjs';
+import { bindingArgs, decodeLingxiResult, runLingxiCommand } from './remote.mjs';
+import { assertTaskBindings, captureTaskProject } from './taskBinding.mjs';
 import { parseVerification, verificationCommand } from './git.mjs';
 import { blockedBy, nextNodes, retryKinds } from './scheduler.mjs';
 import { nextAction } from './engine.mjs';
@@ -54,6 +55,7 @@ function taskConfig(task) {
   const project = store.taskProject(task.id);
   if (project.repository !== task.repository) throw new Error('TASK_REPOSITORY_NOT_ALLOWED');
   validateTaskAgents(project);
+  assertTaskBindings(project);
   return project;
 }
 function requireBoundRemote(task, role = 'development') {
@@ -62,6 +64,7 @@ function requireBoundRemote(task, role = 'development') {
   if (remote.lingxiCli !== cli || remote.session !== session) {
     throw new Error('TASK_REMOTE_BINDING_MISMATCH');
   }
+  return remote;
 }
 async function executeConfiguredAgent({ agent, prompt, remote, taskId, role, sandbox }) {
   const previous = [...store.events(taskId)].reverse().find(event => event.type === 'AGENT_SESSION' && event.data?.role === role)?.data?.sessionId;
@@ -69,6 +72,14 @@ async function executeConfiguredAgent({ agent, prompt, remote, taskId, role, san
   const onSession = sessionId => store.event(taskId, 'AGENT_SESSION', { role, sessionId, capturedAt: new Date().toISOString() });
   if (agent.target !== 'remote') {
     if (sandbox?.enabled !== true) assertTaskMcpBinding(agent, remote);
+    if (sandbox?.enabled !== true) {
+      const mcp = agent.mcp;
+      if (mcp.serverArgs.some(arg => ['--expected-device', '--expected-workdir', '--expected-shell'].includes(arg))) throw new Error('TASK_MCP_PIN_OVERRIDE');
+      const serverArgs = [...mcp.serverArgs];
+      if (remote.home && !serverArgs.includes('--home')) serverArgs.push('--home', remote.home);
+      serverArgs.push(...bindingArgs(remote.binding));
+      agent = { ...agent, mcp: { ...mcp, serverArgs } };
+    }
     const localPrompt = agent.mcp ? {
       ...prompt,
       execution: {
@@ -87,7 +98,7 @@ async function executeConfiguredAgent({ agent, prompt, remote, taskId, role, san
     return { ...result, target: 'local' };
   }
   const command = remoteAgentCommand({ executable: agent.executable, args, prompt, worktree: prompt.worktree, shellKind: remote.shellKind });
-  const controller = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, command, timeoutMs: agent.timeoutMs ?? 3600000 });
+  const controller = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, command, timeoutMs: agent.timeoutMs ?? 3600000 });
   if (controller.exitCode !== 0) return { ...controller, target: 'remote' };
   const result = decodeLingxiResult(controller.stdout);
   return { exitCode: result.exitCode ?? 1, stdout: result.stdout ?? '', stderr: result.stderr ?? '', target: 'remote' };
@@ -103,18 +114,21 @@ function releaseWorktree(task, remote, worktree) {
   store.event(task.id, 'WORKTREE_LEASE_RELEASED', { key, worktree });
 }
 async function validateProjectRuntime(project) {
-  const runtime = runtimeConfig(project); const plan = preflightPlan({ project, runtime }); const checks = [];
+  validateTaskAgents(project);
+  const runtime = assertTaskBindings(project); const plan = preflightPlan({ project, runtime }); const checks = [];
   if (runtime.sandbox?.enabled === true) {
     try { await checkRootlessDocker(runtime.sandbox); checks.push({ kind: 'rootless-docker', exitCode: 0 }); }
     catch (error) { checks.push({ kind: 'rootless-docker', exitCode: 1, stderr: error.message }); }
   }
   for (const remote of plan.remotes) {
-    const config = await runProcess(process.execPath, [remote.cli, 'config', '--session', remote.session]);
+    const configArgs = [remote.cli, 'config', '--session', remote.session];
+    if (remote.home) configArgs.push('--home', remote.home);
+    const config = await runProcess(process.execPath, configArgs);
     checks.push({ kind: `lingxi-session:${remote.role}`, ...safeSummary(config) });
     const probeCommand = remote.shellKind === 'cmd'
       ? powershellCommand(`& git --version; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; ${remote.repositoryRoot ? `& git -C ${powershellLiteral(remote.repositoryRoot)} rev-parse --show-toplevel; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE };` : ''} exit 0`)
       : `command -v git && git --version${remote.repositoryRoot ? ` && git -C '${remote.repositoryRoot.replaceAll("'", "'\\''")}' rev-parse --show-toplevel` : ''}`;
-    const probe = await runLingxiCommand({ cli: remote.cli, session: remote.session, command: probeCommand });
+    const probe = await runLingxiCommand({ cli: remote.cli, session: remote.session, binding: remote.binding, home: remote.home, command: probeCommand });
     checks.push({ kind: `remote-git:${remote.role}`, ...safeSummary(probe) });
   }
   for (const agent of [
@@ -122,7 +136,7 @@ async function validateProjectRuntime(project) {
     { role: 'tester', ...runtime.tester, remote: runtime.remotes.test }
   ]) {
     const result = agent.target === 'remote'
-      ? await runLingxiCommand({ cli: agent.remote.lingxiCli, session: agent.remote.session, command: agent.remote.shellKind === 'cmd' ? `where.exe ${agent.executable}` : `command -v '${agent.executable.replaceAll("'", "'\\''")}'` })
+      ? await runLingxiCommand({ cli: agent.remote.lingxiCli, session: agent.remote.session, binding: agent.remote.binding, home: agent.remote.home, command: agent.remote.shellKind === 'cmd' ? `where.exe ${agent.executable}` : `command -v '${agent.executable.replaceAll("'", "'\\''")}'` })
       : await runProcess(agent.executable, ['--version']);
     checks.push({ kind: `agent:${agent.role}`, ...safeSummary(result) });
     if (agent.target === 'local' && agent.executable.toLowerCase().includes('codex')) {
@@ -133,7 +147,7 @@ async function validateProjectRuntime(project) {
       }
     } else if (agent.target === 'remote' && agent.executable.toLowerCase().includes('codex')) {
       const authCommand = agent.remote.shellKind === 'cmd' ? powershellCommand('& codex login status; exit $LASTEXITCODE') : 'codex login status';
-      const auth = await runLingxiCommand({ cli: agent.remote.lingxiCli, session: agent.remote.session, command: authCommand });
+      const auth = await runLingxiCommand({ cli: agent.remote.lingxiCli, session: agent.remote.session, binding: agent.remote.binding, home: agent.remote.home, command: authCommand });
       checks.push({ kind: `agent-auth:${agent.role}`, ...safeSummary(auth) });
     }
   }
@@ -158,14 +172,15 @@ try {
     const runningTasks = new Set();
     let createTask = null; let runTask = null; let writeDisabledReason = '项目与访问令牌未同时配置';
     if (authToken && project) {
-      const preflight = await validateProjectRuntime(project);
+      const preflight = await validateProjectRuntime(await captureTaskProject(project));
       if (preflight.passed) writeDisabledReason = null;
       else writeDisabledReason = `执行环境预检未通过：${preflight.checks.filter(check => check.exitCode !== 0).map(check => check.kind).join('、')}`;
       print({ preflightPassed: preflight.passed, failedChecks: preflight.checks.filter(check => check.exitCode !== 0).map(check => check.kind) });
     }
     if (!writeDisabledReason) createTask = async input => {
       const project = readProject(projectPath); const runtime = validateTaskAgents(project);
-      const preflight = await validateProjectRuntime(project);
+      const projectConfig = await captureTaskProject(project);
+      const preflight = await validateProjectRuntime(projectConfig);
       if (!preflight.passed) throw new Error('PROJECT_PREFLIGHT_FAILED');
       const defaultBranch = project.defaultBranch ?? 'main';
       const head = await runProcess(runtime.gh ?? 'gh', ['api', `repos/${project.repository}/commits/${defaultBranch}`, '--jq', '.sha']);
@@ -174,7 +189,7 @@ try {
       const id = `RND-${randomUUID().slice(0, 8).toUpperCase()}`;
       const branch = String(project.developmentBranchPattern).replaceAll('{taskId}', id);
       if (!/^[A-Za-z0-9._/-]+$/.test(branch) || branch.includes('..') || branch.startsWith('-')) throw new Error('PROJECT_BRANCH_PATTERN_UNSAFE');
-      return store.createTask(approvedTaskInput({ id, title: input.title, repository: project.repository, branch, baseSha, approvedBy: input.approvedBy, requirementContent: input.requirementContent, testCaseContent: input.testCaseContent, projectConfig: project }));
+      return store.createTask(approvedTaskInput({ id, title: input.title, repository: project.repository, branch, baseSha, approvedBy: input.approvedBy, requirementContent: input.requirementContent, testCaseContent: input.testCaseContent, projectConfig }));
     };
     if (!writeDisabledReason) runTask = async id => {
       const task = store.get(id);
@@ -232,7 +247,7 @@ try {
       process.removeListener('SIGINT', stop); process.removeListener('SIGTERM', stop);
     }
   } else if (command === 'preflight' || command === 'doctor') {
-    print(await validateProjectRuntime(readProject(required('project'))));
+    print(await validateProjectRuntime(await captureTaskProject(readProject(required('project')))));
   } else if (command === 'task-create') {
     for (const key of ['title', 'repository', 'branch', 'base-sha', 'approved-by']) required(key);
     const project = readProject(required('project')); validateTaskAgents(project);
@@ -242,7 +257,8 @@ try {
     const requirementHash = sha256File(requirementFile); const testCaseHash = sha256File(testCaseFile);
     if (options['requirement-hash'] && options['requirement-hash'] !== requirementHash) throw new Error('APPROVED_REQUIREMENT_HASH_MISMATCH');
     if (options['test-case-hash'] && options['test-case-hash'] !== testCaseHash) throw new Error('APPROVED_TEST_CASE_HASH_MISMATCH');
-    print(store.createTask({ id: options.id, title: options.title, repository: options.repository, branch: options.branch, baseSha: options['base-sha'], requirementHash, testCaseHash, requirementContent, testCaseContent, approvedBy: options['approved-by'], projectConfig: project }));
+    const projectConfig = await captureTaskProject(project);
+    print(store.createTask({ id: options.id, title: options.title, repository: options.repository, branch: options.branch, baseSha: options['base-sha'], requirementHash, testCaseHash, requirementContent, testCaseContent, approvedBy: options['approved-by'], projectConfig }));
   } else if (command === 'document-draft') {
     const kind = required('kind'); const input = required('input'); const output = required('output');
     const args = options['args-json'] ? JSON.parse(options['args-json']) : [];
@@ -296,7 +312,7 @@ try {
       const remote = runtime.remotes.development; const worktree = joinRemotePath(remote, task.id);
       leaseWorktree(task, remote, worktree);
       store.node(task.id, action.kind, 'RUNNING', { worktree });
-      const result = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, command: worktreeCommand({ baseSha: task.baseSha, branch: task.branch, worktree, repositoryRoot: remote.repositoryRoot, shellKind: remote.shellKind }) });
+      const result = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, command: worktreeCommand({ baseSha: task.baseSha, branch: task.branch, worktree, repositoryRoot: remote.repositoryRoot, shellKind: remote.shellKind }) });
       store.event(task.id, 'WORKTREE_PREPARED', { worktree, ...result });
       store.node(task.id, action.kind, result.exitCode === 0 ? 'SUCCEEDED' : 'FAILED', { worktree, exitCode: result.exitCode });
       if (result.exitCode !== 0) { releaseWorktree(task, remote, worktree); store.transition(task.id, 'BLOCKED_USER_DECISION', { reason: 'WORKTREE_PREPARE_FAILED' }); }
@@ -319,7 +335,7 @@ try {
     } else if (action.kind === 'git-verify') {
       const remote = runtime.remotes.development; const worktree = joinRemotePath(remote, task.id);
       leaseWorktree(task, remote, worktree);
-      const result = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, command: verificationCommand(worktree, task.branch, remote.shellKind) });
+      const result = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, command: verificationCommand(worktree, task.branch, remote.shellKind) });
       if (result.exitCode !== 0) throw new Error('GIT_VERIFICATION_COMMAND_FAILED');
       const remoteResult = decodeLingxiResult(result.stdout); const branchSha = await getBranchSha({ gh: runtime.gh, repository: task.repository, branch: task.branch }); const evidence = parseVerification(remoteResult.stdout ?? '', branchSha);
       store.event(task.id, 'GIT_VERIFIED', { worktree, ...evidence });
@@ -330,7 +346,7 @@ try {
       const remote = runtime.remotes.test; const worktree = joinRemotePath(remote, task.id); const deliverySha = store.deliverySha(task.id);
       leaseWorktree(task, remote, worktree);
       store.node(task.id, action.kind, 'RUNNING', { worktree, deliverySha });
-      const result = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, command: worktreeCommand({ baseSha: deliverySha, worktree, repositoryRoot: remote.repositoryRoot, shellKind: remote.shellKind }) });
+      const result = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, command: worktreeCommand({ baseSha: deliverySha, worktree, repositoryRoot: remote.repositoryRoot, shellKind: remote.shellKind }) });
       store.event(task.id, 'TEST_WORKTREE_PREPARED', { worktree, deliverySha, ...result });
       store.node(task.id, action.kind, result.exitCode === 0 ? 'SUCCEEDED' : 'FAILED', { worktree, deliverySha, exitCode: result.exitCode });
       if (result.exitCode !== 0) { releaseWorktree(task, remote, worktree); store.transition(task.id, 'BLOCKED_USER_DECISION', { reason: 'TEST_WORKTREE_PREPARE_FAILED' }); }
@@ -352,7 +368,7 @@ try {
     } else if (action.kind === 'local-verify') {
       const remote = runtime.remotes.test; const worktree = joinRemotePath(remote, task.id);
       leaseWorktree(task, remote, worktree);
-      const result = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, command: qualityCommand({ worktree, commands: project.commands, shellKind: remote.shellKind }), timeoutMs: 3600000 });
+      const result = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, command: qualityCommand({ worktree, commands: project.commands, shellKind: remote.shellKind }), timeoutMs: 3600000 });
       store.event(task.id, 'QUALITY_COMMANDS_FINISHED', { worktree, ...result });
       store.node(task.id, action.kind, result.exitCode === 0 ? 'SUCCEEDED' : 'FAILED', { exitCode: result.exitCode });
       if (result.exitCode !== 0) store.transition(task.id, 'FIXING', { reason: 'LOCAL_QUALITY_FAILED' });
@@ -478,37 +494,37 @@ try {
     } finally { clearInterval(taskLockHeartbeat); store.release(taskLockKey, taskLockHolder); }
   } else if (command === 'task-prepare-worktree') {
     const task = store.get(required('id')); const worktree = join(required('worktree-root'), task.id);
-    requireBoundRemote(task);
+    const remote = requireBoundRemote(task);
     store.node(task.id, 'prepare-worktree', 'RUNNING', { worktree });
-    const result = await runLingxiCommand({ cli: required('lingxi-cli'), session: required('session'), command: worktreeCommand({ baseSha: task.baseSha, branch: task.branch, worktree, repositoryRoot: options['repository-root'], shellKind: options['shell-kind'] ?? 'posix' }) });
+    const result = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, command: worktreeCommand({ baseSha: task.baseSha, branch: task.branch, worktree, repositoryRoot: options['repository-root'], shellKind: options['shell-kind'] ?? 'posix' }) });
     store.event(task.id, 'WORKTREE_PREPARED', { worktree, ...result });
     store.node(task.id, 'prepare-worktree', result.exitCode === 0 ? 'SUCCEEDED' : 'FAILED', { worktree, exitCode: result.exitCode });
     if (result.exitCode !== 0) store.transition(task.id, 'BLOCKED_USER_DECISION', { reason: 'WORKTREE_PREPARE_FAILED' });
     print({ worktree, ...result });
   } else if (command === 'task-quality-run') {
     const task = store.get(required('id')); const project = taskConfig(task); const worktree = required('worktree');
-    requireBoundRemote(task, 'test');
+    const remote = requireBoundRemote(task, 'test');
     store.transition(task.id, 'LOCAL_VERIFYING', { worktree }); store.node(task.id, 'local-verify', 'RUNNING', { worktree, commands: project.commands });
-    const result = await runLingxiCommand({ cli: required('lingxi-cli'), session: required('session'), command: qualityCommand({ worktree, commands: project.commands, shellKind: options['shell-kind'] ?? 'posix' }), timeoutMs: Number(options['timeout-ms'] ?? 3600000) });
+    const result = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, command: qualityCommand({ worktree, commands: project.commands, shellKind: options['shell-kind'] ?? 'posix' }), timeoutMs: Number(options['timeout-ms'] ?? 3600000) });
     store.event(task.id, 'QUALITY_COMMANDS_FINISHED', { worktree, commands: project.commands, ...result });
     store.node(task.id, 'local-verify', result.exitCode === 0 ? 'SUCCEEDED' : 'FAILED', { exitCode: result.exitCode });
     if (result.exitCode !== 0) store.transition(task.id, 'FIXING', { reason: 'LOCAL_QUALITY_FAILED' });
     print(result);
   } else if (command === 'task-git-verify') {
     const task = store.get(required('id')); const worktree = required('worktree');
-    requireBoundRemote(task);
-    const result = await runLingxiCommand({ cli: required('lingxi-cli'), session: required('session'), command: verificationCommand(worktree, task.branch, options['shell-kind'] ?? 'posix') });
+    const remote = requireBoundRemote(task);
+    const result = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, command: verificationCommand(worktree, task.branch, options['shell-kind'] ?? 'posix') });
     if (result.exitCode !== 0) throw new Error('GIT_VERIFICATION_COMMAND_FAILED');
-    const remote = decodeLingxiResult(result.stdout); const branchSha = await getBranchSha({ gh: options.gh, repository: task.repository, branch: task.branch }); const evidence = parseVerification(remote.stdout ?? '', branchSha);
+    const remoteResult = decodeLingxiResult(result.stdout); const branchSha = await getBranchSha({ gh: options.gh, repository: task.repository, branch: task.branch }); const evidence = parseVerification(remoteResult.stdout ?? '', branchSha);
     store.event(task.id, 'GIT_VERIFIED', { worktree, ...evidence });
     store.node(task.id, 'git-verify', evidence.clean ? 'SUCCEEDED' : 'FAILED', { worktree, ...evidence });
     if (!evidence.clean) store.transition(task.id, 'FIXING', { reason: 'GIT_WORKTREE_DIRTY', worktree });
     print(evidence);
   } else if (command === 'task-remote-exec') {
     const task = store.get(required('id'));
-    requireBoundRemote(task);
+    const remote = requireBoundRemote(task);
     store.transition(task.id, options.state ?? 'IMPLEMENTING', { executor: 'lingxi-cli', session: required('session') });
-    const result = await runLingxiCommand({ cli: required('lingxi-cli'), session: options.session, command: required('remote-command') });
+    const result = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, command: required('remote-command') });
     store.event(task.id, 'REMOTE_COMMAND_FINISHED', { command: options['remote-command'], ...result });
     if (options.kind) store.node(task.id, options.kind, result.exitCode === 0 ? 'SUCCEEDED' : 'FAILED', { exitCode: result.exitCode });
     if (result.exitCode !== 0) store.transition(task.id, 'BLOCKED_USER_DECISION', { reason: 'REMOTE_COMMAND_FAILED', exitCode: result.exitCode });
@@ -564,7 +580,7 @@ try {
     if (!validFormalTag(unit, tag)) throw new Error('INVALID_FORMAL_RELEASE_TAG');
     const sha = store.deliverySha(task.id); const remote = runtime.remotes.development; const worktree = joinRemotePath(remote, task.id);
     const lock = store.acquire(`release:${task.repository}:${unit}`, task.id, 7200000);
-    const controller = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, command: formalTagCommand({ worktree, sha, tag, shellKind: remote.shellKind }) });
+    const controller = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, command: formalTagCommand({ worktree, sha, tag, shellKind: remote.shellKind }) });
     let remoteResult;
     try { remoteResult = controller.exitCode === 0 ? decodeLingxiResult(controller.stdout) : controller; } catch { remoteResult = controller; }
     const exitCode = remoteResult.exitCode ?? controller.exitCode;

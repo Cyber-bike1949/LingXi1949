@@ -106,16 +106,16 @@ export async function publishTaskSnapshot({ store, repository, remote, remotePat
   if (Buffer.byteLength(content, 'utf8') > 512 * 1024) throw new Error('TASK_MIRROR_SIZE_LIMIT');
   const pathApi = remote.shellKind === 'cmd' ? win32 : posix;
   const normalizedPath = pathApi.normalize(remotePath);
-  const directoryResult = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, command: snapshotDirectoryCommand({ remotePath: normalizedPath, shellKind: remote.shellKind }), timeoutMs: 30000 });
+  const directoryResult = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, command: snapshotDirectoryCommand({ remotePath: normalizedPath, shellKind: remote.shellKind }), timeoutMs: 30000 });
   const directoryEnvelope = decodeLingxiResult(directoryResult.stdout);
   if (directoryResult.exitCode !== 0 || directoryEnvelope.status !== 'SUCCESS' || directoryEnvelope.exitCode !== 0) throw new Error(`TASK_MIRROR_DIRECTORY_FAILED: ${directoryResult.stderr.slice(-1000)}`);
   const tempDirectory = mkdtempSync(join(tmpdir(), 'lingxi-task-mirror-'));
   const localPath = join(tempDirectory, 'tasks.json');
   try {
     writeFileSync(localPath, content, { encoding: 'utf8', mode: 0o600 });
-    const upload = await runLingxiUpload({ cli: remote.lingxiCli, session: remote.session, localPath, remotePath: normalizedPath });
+    const upload = await runLingxiUpload({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, localPath, remotePath: normalizedPath });
     if (upload.exitCode !== 0) throw new Error(`TASK_MIRROR_WRITE_FAILED: ${upload.stderr.slice(-1000)}`);
-    const finalized = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, command: snapshotFinalizeCommand({ remotePath: normalizedPath, remoteFinalPath, shellKind: remote.shellKind }), timeoutMs: 30000 });
+    const finalized = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, command: snapshotFinalizeCommand({ remotePath: normalizedPath, remoteFinalPath, shellKind: remote.shellKind }), timeoutMs: 30000 });
     const finalizeEnvelope = decodeLingxiResult(finalized.stdout);
     if (finalized.exitCode !== 0 || finalizeEnvelope.status !== 'SUCCESS' || finalizeEnvelope.exitCode !== 0) throw new Error(`TASK_MIRROR_FINALIZE_FAILED: ${finalized.stderr.slice(-1000)}`);
   } finally {
