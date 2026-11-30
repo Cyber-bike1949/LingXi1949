@@ -37,6 +37,18 @@ test('task keeps its project binding while new tasks use the changed default', (
   assert.notEqual(denied.status,0);
   assert.match(denied.stderr,/TASK_REMOTE_BINDING_MISMATCH/);
   assert.deepEqual(readFileSync(log,'utf8').trim().split(/\r?\n/),['DEVICE_A','DEVICE_A','DEVICE_B']);
+  const deniedAgent=invoke('task-agent-run','--home',home,'--id','TASK-B','--executable','other');
+  assert.notEqual(deniedAgent.status,0);
+  assert.match(deniedAgent.stderr,/TASK_AGENT_OVERRIDE_NOT_ALLOWED/);
+  ok('task-agent-run','--home',home,'--id','TASK-B','--role','developer');
+  assert.deepEqual(readFileSync(log,'utf8').trim().split(/\r?\n/),['DEVICE_A','DEVICE_A','DEVICE_B','DEVICE_B']);
+  project.runtime.agent = { executable:'codex', args:['exec','-'], target:'local',
+    mcp:{name:'lingxi',command:process.execPath,serverArgs:[remote,'serve','--session','DEVICE_A']} };
+  writeFileSync(projectPath,JSON.stringify(project));
+  const wrongMcp=invoke('task-create','--home',home,'--project',projectPath,'--id','TASK-C','--title','test','--repository','owner/test','--branch','feat/TASK-C','--base-sha','a'.repeat(40),'--approved-by','test','--requirement-file',req,'--test-case-file',cases);
+  assert.notEqual(wrongMcp.status,0);
+  assert.match(wrongMcp.stderr,/TASK_MCP_BINDING_MISMATCH/);
+  assert.deepEqual(readFileSync(log,'utf8').trim().split(/\r?\n/),['DEVICE_A','DEVICE_A','DEVICE_B','DEVICE_B']);
 });
 
 test('legacy task without a project snapshot fails closed', () => {

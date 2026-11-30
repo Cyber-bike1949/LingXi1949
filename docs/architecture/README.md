@@ -63,3 +63,5 @@ The task status mirror additionally scrubs common credential forms (Bearer token
 
 
 Each newly created task persists its project configuration in its controller SQLite record. Task execution, mirroring, and release use that task snapshot rather than the latest project file; manual remote operations check the configured executor and session. Legacy tasks without a snapshot fail closed. The snapshot pins configured session identifiers, and device identity must additionally be enforced by the LingXi session boundary. Credentials are not project configuration and must remain in environment variables or a credential store.
+
+Persistent local AI execution requires its role-specific MCP arguments to name the configured LingXi CLI and exactly the corresponding session; mismatches and missing bindings fail before task creation or execution. The manual AI entry point uses the same frozen role configuration and rejects executable overrides. This validates configuration consistency, not the identity of a remote peer; the LingXi session boundary must still verify that identity.

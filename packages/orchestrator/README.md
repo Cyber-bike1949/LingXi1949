@@ -86,12 +86,11 @@ Use `--auto-retry true` to permit up to three repair loops from the development 
 
 The resulting JSON prompt is the immutable handoff package for a developer or test AI session. `task-remote-exec` uses the existing `lingxi-mcp` CLI and an already-created session; it never changes active manual or AI bindings.
 
-`task-agent-run` starts an explicitly configured AI executable and writes the immutable task package to its standard input. It does not create or overwrite an MCP binding; use the existing LingXi strict AI launcher/configuration first.
+`task-agent-run` uses the task's frozen role configuration and worktree, including its validated MCP binding. It rejects command-line executable or argument overrides.
 
 ```sh
 node packages/orchestrator/src/cli.mjs task-agent-run \
-  --id RND-001 --project ./project.json --role developer \
-  --executable codex --args-json '["exec","-"]'
+  --id RND-001 --role developer
 ```
 
 ```sh
@@ -242,3 +241,5 @@ For controller-local Codex, add `--json` to the configured exec arguments so the
 
 
 The optional `runtime.sandbox.enabled` flag selects the rootless Docker provider described above. It requires a Linux controller, an explicitly trusted project, and a pinned image. Container isolation on the controller does not establish controlled-device isolation on Windows.
+
+For persistent local AI execution, each role's MCP `serverArgs` must start with that role's configured LingXi CLI and `serve`, and specify exactly one `--session` equal to its corresponding remote session. Missing or mismatched bindings are rejected before task creation or execution. The configured executable and underlying LingXi session are trusted dependencies; verify actual device identity and session isolation in the target environment.

@@ -27,7 +27,7 @@
       "mcp": {
         "name": "lingxi-orchestrator",
         "command": "/absolute/path/to/node",
-        "serverArgs": ["/absolute/path/to/packages/remote/packages/lingxi-mcp/cli.mjs", "serve", "--home", "/absolute/path/to/lingxi-mcp-home", "--session", "existing-session-id"],
+        "serverArgs": ["/absolute/path/to/packages/remote/packages/lingxi-mcp/cli.mjs", "serve", "--home", "/absolute/path/to/lingxi-mcp-home", "--session", "linux-development-session-id"],
         "defaultToolsApprovalMode": "approve"
       },
       "timeoutMs": 3600000
@@ -39,7 +39,7 @@
       "mcp": {
         "name": "lingxi-orchestrator",
         "command": "/absolute/path/to/node",
-        "serverArgs": ["/absolute/path/to/packages/remote/packages/lingxi-mcp/cli.mjs", "serve", "--home", "/absolute/path/to/lingxi-mcp-home", "--session", "existing-session-id"],
+        "serverArgs": ["/absolute/path/to/packages/remote/packages/lingxi-mcp/cli.mjs", "serve", "--home", "/absolute/path/to/lingxi-mcp-home", "--session", "linux-test-session-id"],
         "defaultToolsApprovalMode": "approve"
       },
       "timeoutMs": 3600000

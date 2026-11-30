@@ -3,6 +3,17 @@ import { powershellCommand, powershellLiteral } from './shell.mjs';
 
 function shellQuote(value) { return `'${String(value).replaceAll("'", "'\\''")}'`; }
 
+// A persistent local agent must use the same task-scoped LingXi CLI and session.
+export function assertTaskMcpBinding(agent, remote) {
+  if (!agent.mcp || !Array.isArray(agent.mcp.serverArgs)) throw new Error('TASK_MCP_BINDING_REQUIRED');
+  const args = agent.mcp.serverArgs;
+  const sessionFlags = args.reduce((indices, value, index) => value === '--session' ? [...indices, index] : indices, []);
+  if (args[0] !== remote.lingxiCli || args[1] !== 'serve' ||
+      sessionFlags.length !== 1 || args[sessionFlags[0] + 1] !== remote.session) {
+    throw new Error('TASK_MCP_BINDING_MISMATCH');
+  }
+}
+
 export function agentConfigArgs(agent) {
   const args = [...(agent.args ?? [])];
   if (!agent.mcp) return args;

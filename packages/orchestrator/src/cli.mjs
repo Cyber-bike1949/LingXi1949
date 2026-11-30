@@ -19,7 +19,7 @@ import { formalTagCommand, validFormalTag } from './release.mjs';
 import { documentDraftPrompt } from './draft.mjs';
 import { runnableTasks, wait } from './worker.mjs';
 import { preflightPlan, safeSummary } from './preflight.mjs';
-import { agentConfigArgs, remoteAgentCommand, resumeAgentArgs, runAgent } from './agent.mjs';
+import { agentConfigArgs, assertTaskMcpBinding, remoteAgentCommand, resumeAgentArgs, runAgent } from './agent.mjs';
 import { evaluateRcGate } from './gate.mjs';
 import { approvedTaskInput, serve } from './server.mjs';
 import { qualityCommand, worktreeCommand } from './pipeline.mjs';
@@ -42,10 +42,18 @@ const store = new OrchestratorStore(databasePath);
 chmodSync(databasePath, 0o600);
 const print = value => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 const required = key => { if (!options[key]) throw new Error(`MISSING_${key.toUpperCase().replaceAll('-', '_')}`); return options[key]; };
+function validateTaskAgents(project) {
+  const runtime = runtimeConfig(project);
+  if (runtime.sandbox?.enabled !== true) {
+    if (runtime.agent.target !== 'remote') assertTaskMcpBinding(runtime.agent, runtime.remotes.development);
+    if (runtime.tester.target !== 'remote') assertTaskMcpBinding(runtime.tester, runtime.remotes.test);
+  }
+  return runtime;
+}
 function taskConfig(task) {
   const project = store.taskProject(task.id);
   if (project.repository !== task.repository) throw new Error('TASK_REPOSITORY_NOT_ALLOWED');
-  runtimeConfig(project);
+  validateTaskAgents(project);
   return project;
 }
 function requireBoundRemote(task, role = 'development') {
@@ -60,6 +68,7 @@ async function executeConfiguredAgent({ agent, prompt, remote, taskId, role, san
   const args = resumeAgentArgs(agent, previous);
   const onSession = sessionId => store.event(taskId, 'AGENT_SESSION', { role, sessionId, capturedAt: new Date().toISOString() });
   if (agent.target !== 'remote') {
+    if (sandbox?.enabled !== true) assertTaskMcpBinding(agent, remote);
     const localPrompt = agent.mcp ? {
       ...prompt,
       execution: {
@@ -155,7 +164,7 @@ try {
       print({ preflightPassed: preflight.passed, failedChecks: preflight.checks.filter(check => check.exitCode !== 0).map(check => check.kind) });
     }
     if (!writeDisabledReason) createTask = async input => {
-      const project = readProject(projectPath); const runtime = runtimeConfig(project);
+      const project = readProject(projectPath); const runtime = validateTaskAgents(project);
       const preflight = await validateProjectRuntime(project);
       if (!preflight.passed) throw new Error('PROJECT_PREFLIGHT_FAILED');
       const defaultBranch = project.defaultBranch ?? 'main';
@@ -226,7 +235,7 @@ try {
     print(await validateProjectRuntime(readProject(required('project'))));
   } else if (command === 'task-create') {
     for (const key of ['title', 'repository', 'branch', 'base-sha', 'approved-by']) required(key);
-    const project = readProject(required('project')); runtimeConfig(project);
+    const project = readProject(required('project')); validateTaskAgents(project);
     if (project.repository !== options.repository) throw new Error('TASK_REPOSITORY_NOT_ALLOWED');
     const requirementFile = required('requirement-file'); const testCaseFile = required('test-case-file');
     const requirementContent = readFileSync(requirementFile, 'utf8'); const testCaseContent = readFileSync(testCaseFile, 'utf8');
@@ -262,13 +271,19 @@ try {
     const project = taskConfig(task);
     print(taskPrompt(task, options.role ?? 'developer', project, store.approvedDocuments(task.id)));
   } else if (command === 'task-agent-run') {
-    const task = store.get(required('id')); const project = taskConfig(task);
-    const role = options.role ?? 'developer'; const args = options['args-json'] ? JSON.parse(options['args-json']) : [];
-    if (!Array.isArray(args)) throw new Error('AGENT_ARGS_MUST_BE_ARRAY');
+    const task = store.get(required('id')); const project = taskConfig(task); const runtime = runtimeConfig(project);
+    const role = options.role ?? 'developer';
+    if (!['developer', 'tester'].includes(role)) throw new Error('INVALID_AGENT_ROLE');
+    if (options.executable || options['args-json']) throw new Error('TASK_AGENT_OVERRIDE_NOT_ALLOWED');
+    const remote = role === 'tester' ? runtime.remotes.test : runtime.remotes.development;
+    const agent = role === 'tester' ? runtime.tester : runtime.agent;
+    const worktree = joinRemotePath(remote, task.id);
     const kind = role === 'tester' ? 'test' : 'develop';
-    store.node(task.id, kind, 'RUNNING', { executable: required('executable') });
-    const result = await runAgent({ executable: options.executable, args, prompt: taskPrompt(task, role, project, store.approvedDocuments(task.id)) });
-    store.event(task.id, 'AGENT_FINISHED', { role, executable: options.executable, ...result });
+    leaseWorktree(task, remote, worktree);
+    const prompt = { ...taskPrompt(task, role, project, store.approvedDocuments(task.id)), worktree };
+    store.node(task.id, kind, 'RUNNING', { role, worktree });
+    const result = await executeConfiguredAgent({ agent, prompt, remote, sandbox: runtime.sandbox, taskId: task.id, role });
+    store.event(task.id, 'AGENT_FINISHED', { role, ...result });
     store.node(task.id, kind, result.exitCode === 0 ? 'SUCCEEDED' : 'FAILED', { exitCode: result.exitCode });
     if (result.exitCode !== 0) store.transition(task.id, 'FIXING', { reason: 'AGENT_FAILED', role });
     print(result);
