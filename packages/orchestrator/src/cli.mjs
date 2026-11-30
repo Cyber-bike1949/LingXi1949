@@ -414,10 +414,11 @@ try {
       const action = nextAction(nodes);
       if (!action) break;
       store.event(id, 'TASK_NODE_DISPATCHED', { kind: action.kind, dispatchedAt: new Date().toISOString() });
-      const mirrorPath = project.runtime?.taskMirror?.remotePath;
+      const mirrorProject = readProject(project);
+      const mirrorPath = mirrorProject.runtime?.taskMirror?.remotePath;
       if (mirrorPath) {
         try {
-          const mirror = await publishTaskSnapshot({ store, repository: project.repository, remote: runtimeConfig(project).remotes.development, remotePath: mirrorPath, remoteFinalPath: project.runtime?.taskMirror?.remoteFinalPath });
+          const mirror = await publishTaskSnapshot({ store, repository: mirrorProject.repository, remote: runtimeConfig(mirrorProject).remotes.development, remotePath: mirrorPath, remoteFinalPath: mirrorProject.runtime?.taskMirror?.remoteFinalPath });
           store.event(id, 'TASK_MIRROR_UPDATED', mirror);
         } catch (error) {
           store.event(id, 'TASK_MIRROR_FAILED', { message: error instanceof Error ? error.message : String(error) });
@@ -429,7 +430,7 @@ try {
       store.event(id, 'TASK_NODE_FINISHED', { kind: action.kind, state: store.nodes(id).find(node => node.kind === action.kind)?.state ?? 'UNKNOWN', finishedAt: new Date().toISOString() });
       if (mirrorPath) {
         try {
-          const mirror = await publishTaskSnapshot({ store, repository: project.repository, remote: runtimeConfig(project).remotes.development, remotePath: mirrorPath, remoteFinalPath: project.runtime?.taskMirror?.remoteFinalPath });
+          const mirror = await publishTaskSnapshot({ store, repository: mirrorProject.repository, remote: runtimeConfig(mirrorProject).remotes.development, remotePath: mirrorPath, remoteFinalPath: mirrorProject.runtime?.taskMirror?.remoteFinalPath });
           store.event(id, 'TASK_MIRROR_UPDATED', mirror);
         } catch (error) {
           store.event(id, 'TASK_MIRROR_FAILED', { message: error instanceof Error ? error.message : String(error) });

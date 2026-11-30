@@ -21,7 +21,7 @@ test('runs an approved task through RC gates, automatic formal release, and arti
 const args=process.argv.slice(2); const command=args[args.indexOf('--command')+1] ?? '';
 if(args[0]==='config'){ console.log(JSON.stringify({ok:true})); process.exit(0); }
 const sha='${sha}'; const stdout=command.includes('rev-parse HEAD') ? 'HEAD:'+sha+'\\nREMOTE:'+sha+'\\n' : 'ok\\n';
-console.log(JSON.stringify({exitCode:0,stdout,stderr:''}));`);
+console.log(JSON.stringify({status:'SUCCESS',exitCode:0,stdout,stderr:''}));`);
   executable(gh, `
 import {mkdirSync,writeFileSync} from 'node:fs';
 const a=process.argv.slice(2); if(a[0]==='run'&&a[1]==='list'){console.log(JSON.stringify([
@@ -33,6 +33,7 @@ else if(a[0]==='run'&&a[1]==='download'){const d=a[a.indexOf('--dir')+1];mkdirSy
 process.exit(0);`);
   writeFileSync(project, JSON.stringify({ repository: 'owner/example', developmentBranchPattern: 'feat/ai-{taskId}', commands: ['true'], runtime: {
     remotes: { development: { lingxiCli: remote, session: 'dev', worktreeRoot: '/work/dev' }, test: { lingxiCli: remote, session: 'test', worktreeRoot: '/work/test' } },
+    taskMirror: { remotePath: '.lingxi-orchestrator/tasks.json', remoteFinalPath: '/mirror/tasks.json' },
     agent: { executable: 'claude', args: ['-p'], target: 'remote' }, tester: { executable: 'claude', args: ['-p'], target: 'remote' }, gh,
     workflows: { required: ['CI'], e2eRequired: ['E2E'], e2eDispatch: { workflow: 'e2e.yml' }, rc: { workflow: 'lingxi-rc.yml', required: ['LingXi RC Build'] } }, release: { autoAfterGate: true, approvedBy: 'approved-baseline:v6.0', unit: 'obsidian-plugin', required: ['Obsidian Plugin Release'] }
   } }));
@@ -47,6 +48,8 @@ process.exit(0);`);
   const result = JSON.parse(show.stdout);
   assert.equal(result.task.state, 'RELEASED', `${show.stdout}\nRUN:${run.stdout}`);
   assert.ok(result.nodes.every(node => node.state === 'SUCCEEDED'));
+  assert.ok(result.events.some(event => event.type === 'TASK_MIRROR_UPDATED'), 'configured task mirror must be published during task execution');
+  assert.equal(result.events.some(event => event.type === 'TASK_MIRROR_FAILED'), false);
   assert.equal(result.artifacts.length, 1);
   assert.match(result.artifacts[0].sha, /^[0-9a-f]{64}$/);
 });
