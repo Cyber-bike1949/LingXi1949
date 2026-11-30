@@ -19,6 +19,9 @@ const safeNodeData = new Set(['deliverySha', 'sha', 'clean', 'exitCode', 'target
 
 function projectTask(store, task) {
   const events = store.events(task.id);
+  const refs = store.documentRefs(task.id);
+  const fullTask = refs ? store.get(task.id) : null;
+  const approved = events.find(event => event.type === 'TASK_CREATED')?.data;
   const testOutput = [...events].reverse().find(event => event.type === 'AGENT_FINISHED' && event.data?.role === 'tester')?.data?.stdout ?? '';
   const reportUrl = testOutput.match(/handoffReport[^\n]*(https:\/\/github\.com\/[^\s)\]]+)/i)?.[1] ?? null;
   const released = [...events].reverse().find(event => event.type === 'STATE_CHANGED' && event.data?.state === 'RELEASED')?.data ?? null;
@@ -50,6 +53,8 @@ function projectTask(store, task) {
   return {
     ...task,
     currentNode,
+    documents: refs ? { deviceId: refs.deviceId, requirementPath: refs.paths.requirement, testCasesPath: refs.paths.testCases,
+      requirementHash: fullTask.requirementHash, testCasesHash: fullTask.testCaseHash, approvedAt: approved?.approvedAt ?? null } : null,
     nodes,
     workflows: store.workflows(task.id).map(({ sha, name, runId, url, status, conclusion, recordedAt }) => ({ sha, name, runId, url, status, conclusion, recordedAt })),
     artifacts: store.artifacts(task.id).map(({ kind, sha }) => ({ kind, sha })),

@@ -4,6 +4,7 @@ import { buildTaskSnapshot, snapshotDirectoryCommand, snapshotFinalizeCommand } 
 
 test('projects task progress and test report links without copying raw agent output', () => {
   const store = {
+    documentRefs: () => null,
     list: () => [{ id: 'RND-001', repository: 'owner/demo', state: 'RC_READY' }],
     events: () => [
       { type: 'TASK_NODE_DISPATCHED', data: { kind: 'develop' }, createdAt: '2026-01-01T00:00:00Z' },
@@ -37,6 +38,7 @@ test('creates a safe remote snapshot directory through PowerShell', () => {
 test('redacts common credential forms in projected event details before truncation', () => {
   const marker = 'SYNTHETIC_CREDENTIAL_48261';
   const store = {
+    documentRefs: () => null,
     list: () => [{ id: 'RND-001', repository: 'owner/demo', title: 'diagnostic' }],
     events: () => [
       { id: 'evt-1', type: 'NODE_FAILED', createdAt: '2026-01-01T00:00:00Z', data: { reason: 'token=' + marker + ' timeout', source: 'Bearer ' + marker } },
@@ -50,4 +52,21 @@ test('redacts common credential forms in projected event details before truncati
   assert.match(snapshot.tasks[0].events[0].data.reason, /redacted/);
   assert.match(snapshot.tasks[0].events[0].data.reason, /timeout/);
   assert.match(snapshot.tasks[0].events[1].data.reason, /redacted-webhook/);
+});
+
+test('projects approved remote document references without document bodies', () => {
+  const store = {
+    list: () => [{ id:'DOC', repository:'owner/demo', state:'IMPLEMENTING' }],
+    get: () => ({ requirementHash:'a'.repeat(64), testCaseHash:'b'.repeat(64) }),
+    documentRefs: () => ({ deviceId:'device-a', paths:{ requirement:'D:\\vault\\需求.md', testCases:'D:\\vault\\用例.md' } }),
+    events: () => [{type:'TASK_CREATED',data:{approvedAt:'2026-11-30T00:00:00Z'},createdAt:'2026-11-30T00:00:00Z'}],
+    nodes: () => [], workflows: () => [], artifacts: () => [],
+  };
+  const docs=buildTaskSnapshot(store,'owner/demo').tasks[0].documents;
+  assert.equal(docs.deviceId,'device-a');
+  assert.equal(docs.requirementPath,'D:\\vault\\需求.md');
+  assert.equal(docs.requirementHash,'a'.repeat(64));
+  assert.equal(docs.testCasesHash,'b'.repeat(64));
+  assert.equal(docs.approvedAt,'2026-11-30T00:00:00Z');
+  assert.equal(Object.hasOwn(docs,'content'),false);
 });

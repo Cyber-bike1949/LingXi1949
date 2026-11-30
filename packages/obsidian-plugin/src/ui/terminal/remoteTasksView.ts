@@ -141,6 +141,19 @@ export class RemoteTasksView extends ItemView {
       const taskState = text(value(task, 'state'));
       summary.setText(`${id} · ${text(value(task, 'title'))} · ${taskStateLabels[taskState] ?? taskState}`);
       card.createEl('p', { text: `分支：${text(value(task, 'branch'))} · 更新：${text(value(task, 'updatedAt'))}` });
+      const documents = value(task, 'documents');
+      if (documents && typeof documents === 'object') {
+        const section = card.createDiv({ cls: 'termesh-task-documents' });
+        section.createEl('strong', { text: '已审批文档' });
+        const fields: [string, string][] = [
+          ['设备', 'deviceId'], ['需求路径', 'requirementPath'], ['需求 SHA256', 'requirementHash'],
+          ['用例路径', 'testCasesPath'], ['用例 SHA256', 'testCasesHash'], ['审批时间', 'approvedAt'],
+        ];
+        for (const [label, key] of fields) {
+          const item = text(value(documents, key));
+          if (item) section.createEl('p', { text: `${label}：${item}` });
+        }
+      }
       const nodes = value(task, 'nodes');
       if (Array.isArray(nodes)) {
         const list = card.createEl('ul');

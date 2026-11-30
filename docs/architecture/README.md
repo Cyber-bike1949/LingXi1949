@@ -71,3 +71,5 @@ New task snapshots record the LingXi session's device ID, work directory and she
 
 
 Remote-path approvals record a device ID, paths, approval metadata, and byte hashes. The controller downloads each document through the pinned session into a private temporary directory, verifies its bytes, and removes the temporary files. Each task stage and release action repeats the verification; a mismatch or inaccessible source blocks the task. The historical local-body intake continues to use private task document copies and does not verify an external source path.
+
+The sanitized task mirror exposes remote approval device ID, document paths, hashes and approval time so the Obsidian task view can display them. It does not include the approved document bodies; the view is read-only and does not itself approve or open those files.

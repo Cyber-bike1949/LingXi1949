@@ -3326,3 +3326,5 @@
 .termesh-remote-tasks-view li {
   overflow-wrap: anywhere;
 }
+
+.termesh-task-documents p { overflow-wrap: anywhere; }

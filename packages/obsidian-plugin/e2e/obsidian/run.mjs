@@ -219,6 +219,8 @@ try {
         branch: 'feat/ai-RND-UI-001',
         updatedAt: new Date().toISOString(),
         currentNode: 'e2e',
+        documents: { deviceId: 'DEVICE-UI-TEST', requirementPath: 'D:\\Vault\\需求.md', testCasesPath: 'D:\\Vault\\测试.md',
+          requirementHash: 'c'.repeat(64), testCasesHash: 'd'.repeat(64), approvedAt: '2026-11-30T00:00:00Z' },
         nodes: [
           { kind: 'develop', state: 'SUCCEEDED', data: { deliverySha: 'a'.repeat(40) } },
           { kind: 'test', state: 'SUCCEEDED', data: { passed: true } },
@@ -257,6 +259,11 @@ try {
     await task.getByText('用例 8 项，通过 8 项，失败 0 项。').waitFor();
     await task.getByText('打开交接报告').waitFor();
     await task.getByText('Web Demo CI · success').waitFor();
+    const documents = task.locator('.termesh-task-documents');
+    await documents.getByText('设备：DEVICE-UI-TEST', { exact: true }).waitFor();
+    await documents.getByText('需求路径：D:\\Vault\\需求.md', { exact: true }).waitFor();
+    await documents.getByText('用例 SHA256：' + 'd'.repeat(64), { exact: true }).waitFor();
+
     const history = task.locator('.termesh-task-events');
     const themeResults = {};
     for (const theme of ['theme-dark', 'theme-light']) {
