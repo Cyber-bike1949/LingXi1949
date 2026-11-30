@@ -245,3 +245,8 @@ The optional `runtime.sandbox.enabled` flag selects the rootless Docker provider
 For persistent local AI execution, each role's MCP `serverArgs` must start with that role's configured LingXi CLI and `serve`, and specify exactly one `--session` equal to its corresponding remote session. Missing or mismatched bindings are rejected before task creation or execution. The configured executable and underlying LingXi session are trusted dependencies; verify actual device identity and session isolation in the target environment.
 
 When a role's MCP uses a non-default `--home`, the corresponding remote operations use that same home. An explicit remote `home` and MCP `--home` must agree. The captured binding is also passed to the Docker MCP bridge; it must not be replaced by current defaults during recovery.
+
+
+## Approved remote document paths
+
+For documents stored on the bound device, approve the exact files and their SHA-256 hashes, then create a task with `--device-id`, `--requirement-path`, `--test-case-path`, `--requirement-hash` and `--test-case-hash`, in addition to the task and project options above. Paths must be within the selected session's bound directory. The authenticated dashboard also supports these fields. The controller reads the files through the pinned LingXi session, stores their paths and hashes, and does not retain their bodies for this mode. Before each execution stage and release action it reads and verifies them again. A changed or inaccessible file blocks the task; approve the intended documents and create a new task instead of silently continuing. Existing local-file/body intake remains available for historical compatibility and uses task-scoped private copies; it does not monitor a remote source path.

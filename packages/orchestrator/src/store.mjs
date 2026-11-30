@@ -21,6 +21,7 @@ export class OrchestratorStore {
     try {
       const taskColumns = new Set(this.db.prepare('PRAGMA table_info(tasks)').all().map(column => column.name));
       if (!taskColumns.has('project_config')) this.db.exec('ALTER TABLE tasks ADD COLUMN project_config TEXT');
+      if (!taskColumns.has('document_refs')) this.db.exec('ALTER TABLE tasks ADD COLUMN document_refs TEXT');
       this.db.exec('COMMIT');
     } catch (error) { this.db.exec('ROLLBACK'); throw error; }
     const columns = new Set(this.db.prepare('PRAGMA table_info(tasks)').all().map(column => column.name));
@@ -47,9 +48,9 @@ export class OrchestratorStore {
     const id = input.id ?? `RND-${randomUUID().slice(0, 8).toUpperCase()}`;
     const now = new Date().toISOString();
     const task = { id, title: input.title, repository: input.repository, branch: input.branch, baseSha: input.baseSha, state: 'TEST_CASES_APPROVED', requirementHash: input.requirementHash, testCaseHash: input.testCaseHash, createdAt: now, updatedAt: now };
-    this.approvedDocumentStore.writePair(id, input.requirementContent, input.testCaseContent, task.requirementHash, task.testCaseHash);
-    this.db.prepare('INSERT INTO tasks (id,title,repository,branch,base_sha,state,requirement_hash,test_case_hash,created_at,updated_at,project_config) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(task.id, task.title, task.repository, task.branch, task.baseSha, task.state, task.requirementHash, task.testCaseHash, now, now, input.projectConfig ? JSON.stringify(input.projectConfig) : null);
-    this.event(id, 'TASK_CREATED', { ...task, approvalFrozen: true, requirementApprovedBy: input.approvedBy ?? null, testCasesApprovedBy: input.approvedBy ?? null, approvedAt: now });
+    if (!input.documentRefs) this.approvedDocumentStore.writePair(id, input.requirementContent, input.testCaseContent, task.requirementHash, task.testCaseHash);
+    this.db.prepare('INSERT INTO tasks (id,title,repository,branch,base_sha,state,requirement_hash,test_case_hash,created_at,updated_at,project_config,document_refs) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(task.id, task.title, task.repository, task.branch, task.baseSha, task.state, task.requirementHash, task.testCaseHash, now, now, input.projectConfig ? JSON.stringify(input.projectConfig) : null, input.documentRefs ? JSON.stringify(input.documentRefs) : null);
+    this.event(id, 'TASK_CREATED', { ...task, approvalFrozen: true, ...(input.documentRefs ? { documentRefs: input.documentRefs } : {}), requirementApprovedBy: input.approvedBy ?? null, testCasesApprovedBy: input.approvedBy ?? null, approvedAt: now });
     return task;
   }
   transition(id, state, data = {}) {
@@ -114,6 +115,11 @@ export class OrchestratorStore {
     if (!row) throw new Error('TASK_NOT_FOUND');
     if (!row.project_config) throw new Error('TASK_PROJECT_SNAPSHOT_MISSING');
     return JSON.parse(row.project_config);
+  }
+  documentRefs(id) {
+    const row = this.db.prepare('SELECT document_refs FROM tasks WHERE id=?').get(id);
+    if (!row) throw new Error('TASK_NOT_FOUND');
+    return row.document_refs ? JSON.parse(row.document_refs) : null;
   }
   approvedDocuments(id) {
     const row = this.db.prepare('SELECT requirement_hash,test_case_hash FROM tasks WHERE id=?').get(id);

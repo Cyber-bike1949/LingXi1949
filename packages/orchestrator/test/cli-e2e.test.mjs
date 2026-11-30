@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runProcess } from '../src/process.mjs';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 
 const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
@@ -62,10 +63,12 @@ test('authenticated CLI server creates tasks using a captured device binding', a
   const root = mkdtempSync(join(tmpdir(), 'lingxi-web-binding-')); const home = join(root, 'home');
   const remote = join(root, 'remote.mjs'); const gh = join(root, process.platform === 'win32' ? 'gh.exe' : 'gh'); const project = join(root, 'project.json');
   executable(remote, `
+import {writeFileSync} from 'node:fs';
 const args=process.argv.slice(2); const session=args[args.indexOf('--session')+1];
 if(args[0]==='binding'){console.log(JSON.stringify({session,deviceId:'device-a',workDir:'/work',shell:'/bin/sh'}));process.exit(0);}
 if(args[0]==='config'){console.log('{}');process.exit(0);}
 if(args[args.indexOf('--expected-device')+1]!=='device-a'){process.exit(1);}
+if(args[0]==='download'){const path=args[args.indexOf('--path')+1];const data=path==='requirement.md'?'requirement':path==='tests.md'?'cases':'';if(!data)process.exit(1);writeFileSync(args[args.indexOf('--local')+1],data);process.exit(0);}
 console.log(JSON.stringify({status:'SUCCESS',exitCode:0,stdout:'ok',stderr:''}));`);
   copyFileSync(process.execPath, gh); chmodSync(gh, 0o700);
   const preload=join(root,'gh-preload.cjs');
@@ -95,6 +98,19 @@ console.log(JSON.stringify({status:'SUCCESS',exitCode:0,stdout:'ok',stderr:''}))
     const show=await runProcess(process.execPath,[cli,'task-show','--home',home,'--id',result.id]);
     assert.equal(show.exitCode,0,show.stderr);
     assert.equal(JSON.parse(show.stdout).task.repository,'owner/example');
+    const hash=value=>createHash('sha256').update(value).digest('hex');
+    const remoteRequest={title:'remote',approvedBy:'tester',deviceId:'device-a',requirementPath:'/work/requirement.md',testCasesPath:'/work/tests.md',requirementHash:hash('requirement'),testCasesHash:hash('cases'),confirmed:true};
+    const post=body=>fetch(address+'/tasks',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)});
+    const wrong=await post({...remoteRequest,deviceId:'device-b'});
+    assert.equal(wrong.status,400);
+    assert.equal((await wrong.json()).error,'APPROVED_DOCUMENT_DEVICE_MISMATCH');
+    const remoteResponse=await post(remoteRequest);
+    const remoteResult=await remoteResponse.json();
+    assert.equal(remoteResponse.status,201,JSON.stringify(remoteResult));
+    const remoteShow=await runProcess(process.execPath,[cli,'task-show','--home',home,'--id',remoteResult.id]);
+    const remoteTask=JSON.parse(remoteShow.stdout);
+    assert.ok(remoteTask.events.some(event=>event.type==='TASK_CREATED'&&event.data.documentRefs.deviceId==='device-a'));
+
   } finally {
     if (child.exitCode === null) { const exited=once(child,'exit'); child.kill('SIGTERM'); await exited; }
   }

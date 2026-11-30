@@ -68,3 +68,6 @@ Persistent local AI execution requires its role-specific MCP arguments to name t
 
 
 New task snapshots record the LingXi session's device ID, work directory and shell. Remote command, upload, task mirror, persistent MCP and container bridge pass the recorded values to the LingXi CLI; it rejects a changed session file before connection. The SDK checks the connected peer identity, and reconnect retains the original binding. Legacy snapshots lacking these values fail closed and require reconciliation. This does not replace real cross-device or service-restart acceptance.
+
+
+Remote-path approvals record a device ID, paths, approval metadata, and byte hashes. The controller downloads each document through the pinned session into a private temporary directory, verifies its bytes, and removes the temporary files. Each task stage and release action repeats the verification; a mismatch or inaccessible source blocks the task. The historical local-body intake continues to use private task document copies and does not verify an external source path.

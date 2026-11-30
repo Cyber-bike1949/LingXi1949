@@ -36,6 +36,23 @@ export function runLingxiUpload({ node = process.execPath, cli, session, localPa
   });
 }
 
+export function runLingxiDownload({ node = process.execPath, cli, session, localPath, remotePath, binding, home, timeoutMs = 60000 }) {
+  if (!cli || !session || !localPath || !remotePath) throw new Error('REMOTE_DOWNLOAD_CONFIGURATION_MISSING');
+  const args = [cli, 'download', '--session', session, '--local', localPath, '--path', remotePath];
+  if (home) args.push('--home', home);
+  args.push(...bindingArgs(binding));
+  return new Promise((resolve, reject) => {
+    const child = spawn(node, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = ''; let stderr = ''; let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
+    timer.unref?.();
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.on('error', error => { clearTimeout(timer); reject(error); });
+    child.on('close', exitCode => { clearTimeout(timer); resolve({ exitCode: exitCode ?? 1, stdout, stderr, timedOut }); });
+  });
+}
+
 export function decodeLingxiResult(output) {
   const text = output.trim();
   for (let index = text.lastIndexOf('{'); index >= 0; index = text.lastIndexOf('{', index - 1)) {
