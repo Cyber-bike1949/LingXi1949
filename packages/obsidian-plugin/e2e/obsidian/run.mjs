@@ -5,7 +5,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile, readFile, cp, rename } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir, cpus, totalmem } from 'node:os';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
@@ -207,6 +207,10 @@ try {
     await command(`LINGXI_RECONNECTED_${randomBytes(6).toString('hex')}`);
   });
   await record(5, async () => {
+    const approvedPath = join(work, 'approved-requirement.md');
+    const approvedText = 'APPROVED_UI_PREVIEW_MARKER';
+    await writeFile(approvedPath, approvedText);
+    const approvedHash = createHash('sha256').update(approvedText).digest('hex');
     const snapshot = {
       schemaVersion: 1,
       source: 'lingxi-orchestrator',
@@ -219,8 +223,8 @@ try {
         branch: 'feat/ai-RND-UI-001',
         updatedAt: new Date().toISOString(),
         currentNode: 'e2e',
-        documents: { deviceId: 'DEVICE-UI-TEST', requirementPath: 'D:\\Vault\\需求.md', testCasesPath: 'D:\\Vault\\测试.md',
-          requirementHash: 'c'.repeat(64), testCasesHash: 'd'.repeat(64), approvedAt: '2026-11-30T00:00:00Z' },
+        documents: { deviceId: nodeId, requirementPath: approvedPath, testCasesPath: 'D:\\Vault\\测试.md',
+          requirementTransferPath: approvedPath, requirementHash: approvedHash, testCasesHash: 'd'.repeat(64), approvedAt: '2026-11-30T00:00:00Z' },
         nodes: [
           { kind: 'develop', state: 'SUCCEEDED', data: { deliverySha: 'a'.repeat(40) } },
           { kind: 'test', state: 'SUCCEEDED', data: { passed: true } },
@@ -260,9 +264,19 @@ try {
     await task.getByText('打开交接报告').waitFor();
     await task.getByText('Web Demo CI · success').waitFor();
     const documents = task.locator('.termesh-task-documents');
-    await documents.getByText('设备：DEVICE-UI-TEST', { exact: true }).waitFor();
-    await documents.getByText('需求路径：D:\\Vault\\需求.md', { exact: true }).waitFor();
+    await documents.getByText('设备：' + nodeId, { exact: true }).waitFor();
+    await documents.getByText('需求路径：' + approvedPath, { exact: true }).waitFor();
     await documents.getByText('用例 SHA256：' + 'd'.repeat(64), { exact: true }).waitFor();
+    await documents.getByRole('button', { name: '查看需求文档' }).click();
+    const preview = page.locator('.modal').filter({ hasText: '已审批文档（只读）' });
+    await preview.getByText(approvedText, { exact: true }).waitFor();
+    await preview.locator('.modal-close-button').click();
+    await preview.waitFor({ state: 'hidden' });
+    await writeFile(approvedPath, 'CHANGED_UI_PREVIEW_MARKER');
+    await documents.getByRole('button', { name: '查看需求文档' }).click();
+    await page.getByText('文档内容已变化，请重新审批。', { exact: true }).waitFor();
+    await writeFile(approvedPath, approvedText);
+
 
     const history = task.locator('.termesh-task-events');
     const themeResults = {};

@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, posix, win32 } from 'node:path';
 import { powershellCommand, powershellLiteral } from './shell.mjs';
 import { decodeLingxiResult, runLingxiCommand, runLingxiUpload } from './remote.mjs';
+import { documentRemotePath } from './approvedRemote.mjs';
+import { runtimeConfig } from './project.mjs';
 
 // Scrub common credential forms before any user-provided text enters the device mirror.
 function redactSnapshot(value) {
@@ -21,6 +23,10 @@ function projectTask(store, task) {
   const events = store.events(task.id);
   const refs = store.documentRefs(task.id);
   const fullTask = refs ? store.get(task.id) : null;
+  const remote = refs ? runtimeConfig(store.taskProject(task.id)).remotes.development : null;
+  if (refs && refs.deviceId !== remote.binding?.deviceId) throw new Error('APPROVED_DOCUMENT_DEVICE_MISMATCH');
+  const pathApi = remote?.shellKind === 'cmd' ? win32 : posix;
+  const absoluteDocumentPath = path => pathApi.join(remote.binding.workDir, documentRemotePath(remote, path));
   const approved = events.find(event => event.type === 'TASK_CREATED')?.data;
   const testOutput = [...events].reverse().find(event => event.type === 'AGENT_FINISHED' && event.data?.role === 'tester')?.data?.stdout ?? '';
   const reportUrl = testOutput.match(/handoffReport[^\n]*(https:\/\/github\.com\/[^\s)\]]+)/i)?.[1] ?? null;
@@ -54,7 +60,8 @@ function projectTask(store, task) {
     ...task,
     currentNode,
     documents: refs ? { deviceId: refs.deviceId, requirementPath: refs.paths.requirement, testCasesPath: refs.paths.testCases,
-      requirementHash: fullTask.requirementHash, testCasesHash: fullTask.testCaseHash, approvedAt: approved?.approvedAt ?? null } : null,
+      requirementHash: fullTask.requirementHash, testCasesHash: fullTask.testCaseHash, approvedAt: approved?.approvedAt ?? null,
+      requirementTransferPath: absoluteDocumentPath(refs.paths.requirement), testCasesTransferPath: absoluteDocumentPath(refs.paths.testCases) } : null,
     nodes,
     workflows: store.workflows(task.id).map(({ sha, name, runId, url, status, conclusion, recordedAt }) => ({ sha, name, runId, url, status, conclusion, recordedAt })),
     artifacts: store.artifacts(task.id).map(({ kind, sha }) => ({ kind, sha })),

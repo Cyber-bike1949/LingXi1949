@@ -1,5 +1,5 @@
 import type { WorkspaceLeaf } from 'obsidian';
-import { ItemView, Setting } from 'obsidian';
+import { ItemView, Modal, Notice, Setting } from 'obsidian';
 import type TerminalPlugin from '../../main';
 
 export const REMOTE_TASKS_VIEW_TYPE = 'termesh-remote-tasks';
@@ -113,6 +113,27 @@ export class RemoteTasksView extends ItemView {
     finally { this.busy = false; }
   }
 
+  private async previewApprovedDocument(deviceId: string, path: string, expectedHash: string): Promise<void> {
+    if (!deviceId || deviceId !== this.deviceId || !path || !/^[a-f0-9]{64}$/.test(expectedHash)) {
+      throw new Error('文档设备或审批哈希与当前连接不匹配。');
+    }
+    const connections = this.plugin.getDeviceConnectionManager();
+    await connections.connect(deviceId);
+    const result = await connections.createTransferPuller(deviceId, path).run();
+    if (!result.success) throw new Error(result.message);
+    if (result.files.length !== 1 || result.files[0].data.length > 100_000) throw new Error('文档格式或大小不正确。');
+    const bytes = Uint8Array.from(result.files[0].data);
+    const digest = await crypto.subtle.digest('SHA-256', bytes.buffer);
+    const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    if (hash !== expectedHash) throw new Error('文档内容已变化，请重新审批。');
+    const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    const modal = new Modal(this.app);
+    modal.titleEl.setText('已审批文档（只读）');
+    modal.contentEl.createEl('p', { text: path });
+    modal.contentEl.createEl('pre', { text: content, cls: 'termesh-approved-document-preview' });
+    modal.open();
+  }
+
   private renderOrchestratorSnapshot(container: HTMLElement, raw: Record<string, unknown>): void {
     const value = (item: unknown, key: string): unknown => item && typeof item === 'object' ? (item as Record<string, unknown>)[key] : undefined;
     const text = (item: unknown): string => typeof item === 'string' || typeof item === 'number' ? String(item) : '';
@@ -152,6 +173,21 @@ export class RemoteTasksView extends ItemView {
         for (const [label, key] of fields) {
           const item = text(value(documents, key));
           if (item) section.createEl('p', { text: `${label}：${item}` });
+        }
+        for (const [label, pathKey, hashKey] of [
+          ['查看需求文档', 'requirementTransferPath', 'requirementHash'],
+          ['查看测试用例', 'testCasesTransferPath', 'testCasesHash'],
+        ]) {
+          const path = text(value(documents, pathKey));
+          const hash = text(value(documents, hashKey));
+          if (!path || !hash) continue;
+          const button = section.createEl('button', { text: label });
+          button.addEventListener('click', () => {
+            button.disabled = true;
+            void this.previewApprovedDocument(text(value(documents, 'deviceId')), path, hash)
+              .catch(error => new Notice(error instanceof Error ? error.message : String(error)))
+              .finally(() => { button.disabled = false; });
+          });
         }
       }
       const nodes = value(task, 'nodes');

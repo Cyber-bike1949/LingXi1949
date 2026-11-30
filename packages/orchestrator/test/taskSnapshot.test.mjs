@@ -58,6 +58,10 @@ test('projects approved remote document references without document bodies', () 
   const store = {
     list: () => [{ id:'DOC', repository:'owner/demo', state:'IMPLEMENTING' }],
     get: () => ({ requirementHash:'a'.repeat(64), testCaseHash:'b'.repeat(64) }),
+    taskProject: () => ({ runtime: {
+      remote: { lingxiCli:'cli',session:'session',worktreeRoot:'D:\\work',shellKind:'cmd',binding:{deviceId:'device-a',workDir:'D:\\vault',shell:'cmd.exe'} },
+      agent: { executable:'dummy',args:[],target:'remote' }, workflows:{required:[],rc:{workflow:'rc.yml',required:[]}}
+    } }),
     documentRefs: () => ({ deviceId:'device-a', paths:{ requirement:'D:\\vault\\需求.md', testCases:'D:\\vault\\用例.md' } }),
     events: () => [{type:'TASK_CREATED',data:{approvedAt:'2026-11-30T00:00:00Z'},createdAt:'2026-11-30T00:00:00Z'}],
     nodes: () => [], workflows: () => [], artifacts: () => [],
@@ -65,6 +69,7 @@ test('projects approved remote document references without document bodies', () 
   const docs=buildTaskSnapshot(store,'owner/demo').tasks[0].documents;
   assert.equal(docs.deviceId,'device-a');
   assert.equal(docs.requirementPath,'D:\\vault\\需求.md');
+  assert.equal(docs.requirementTransferPath,'D:\\vault\\需求.md');
   assert.equal(docs.requirementHash,'a'.repeat(64));
   assert.equal(docs.testCasesHash,'b'.repeat(64));
   assert.equal(docs.approvedAt,'2026-11-30T00:00:00Z');

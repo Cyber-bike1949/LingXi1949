@@ -3328,3 +3328,5 @@
 }
 
 .termesh-task-documents p { overflow-wrap: anywhere; }
+
+.termesh-approved-document-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
