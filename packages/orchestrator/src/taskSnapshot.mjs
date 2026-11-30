@@ -4,6 +4,17 @@ import { dirname, join, posix, win32 } from 'node:path';
 import { powershellCommand, powershellLiteral } from './shell.mjs';
 import { decodeLingxiResult, runLingxiCommand, runLingxiUpload } from './remote.mjs';
 
+// Scrub common credential forms before any user-provided text enters the device mirror.
+function redactSnapshot(value) {
+  if (typeof value === 'string') return value
+    .replace(/https:\/\/(?:open\.)?(?:feishu\.cn|larksuite\.com)\/open-apis\/bot\/v2\/hook\/[^\s"']+/gi, '[redacted-webhook]')
+    .replace(/\bBearer\s+[^\s,;]+/gi, '[redacted]')
+    .replace(/\b(token|secret|password|webhook|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]');
+  if (Array.isArray(value)) return value.map(redactSnapshot);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactSnapshot(item)]));
+  return value;
+}
+
 const safeNodeData = new Set(['deliverySha', 'sha', 'clean', 'exitCode', 'target', 'version', 'passed', 'timedOut', 'missing', 'failed', 'pending', 'selected']);
 
 function projectTask(store, task) {
@@ -48,7 +59,7 @@ function projectTask(store, task) {
     eventsTruncated: events.length > 100,
     events: events.slice(-100).map(event => {
       const data = Object.fromEntries(Object.entries(event.data ?? {}).filter(([key]) => ['kind', 'state', 'reason', 'role', 'source', 'sha', 'workflow', 'version', 'tag', 'releaseUrl', 'exitCode', 'errorCode', 'traceId', 'executionId'].includes(key)));
-      if (typeof data.reason === 'string') data.reason = data.reason.slice(0, 200);
+      if (typeof data.reason === 'string') data.reason = redactSnapshot(data.reason).slice(0, 200);
       const durationMs = eventDurations.get(event.id);
       if (durationMs !== undefined) data.durationMs = durationMs;
       return { id: event.id, type: event.type, createdAt: event.createdAt, data };
@@ -58,7 +69,7 @@ function projectTask(store, task) {
 
 export function buildTaskSnapshot(store, repository) {
   const tasks = store.list().filter(task => task.repository === repository).slice(0, 30).map(task => projectTask(store, task));
-  return { schemaVersion: 1, source: 'lingxi-orchestrator', repository, updatedAt: new Date().toISOString(), tasks };
+  return redactSnapshot({ schemaVersion: 1, source: 'lingxi-orchestrator', repository, updatedAt: new Date().toISOString(), tasks });
 }
 
 export function snapshotDirectoryCommand({ remotePath, shellKind = 'posix' }) {

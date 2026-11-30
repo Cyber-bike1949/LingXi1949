@@ -33,3 +33,21 @@ test('creates a safe remote snapshot directory through PowerShell', () => {
   assert.match(Buffer.from(encoded, 'base64').toString('utf16le'), /Move-Item -LiteralPath/);
   assert.throws(() => snapshotFinalizeCommand({ remotePath: '.lingxi-orchestrator\\tasks.json', remoteFinalPath: 'relative\\tasks.json', shellKind: 'cmd' }), /TASK_MIRROR_FINAL_PATH_MUST_BE_ABSOLUTE/);
 });
+
+test('redacts common credential forms in projected event details before truncation', () => {
+  const marker = 'SYNTHETIC_CREDENTIAL_48261';
+  const store = {
+    list: () => [{ id: 'RND-001', repository: 'owner/demo', title: 'diagnostic' }],
+    events: () => [
+      { id: 'evt-1', type: 'NODE_FAILED', createdAt: '2026-01-01T00:00:00Z', data: { reason: 'token=' + marker + ' timeout', source: 'Bearer ' + marker } },
+      { id: 'evt-2', type: 'NODE_FAILED', createdAt: '2026-01-01T00:00:01Z', data: { reason: 'https://open.feishu.cn/open-apis/bot/v2/hook/' + marker } },
+    ],
+    nodes: () => [], workflows: () => [], artifacts: () => [],
+  };
+  const snapshot = buildTaskSnapshot(store, 'owner/demo');
+  const serialized = JSON.stringify(snapshot);
+  assert.equal(serialized.includes(marker), false);
+  assert.match(snapshot.tasks[0].events[0].data.reason, /redacted/);
+  assert.match(snapshot.tasks[0].events[0].data.reason, /timeout/);
+  assert.match(snapshot.tasks[0].events[1].data.reason, /redacted-webhook/);
+});
