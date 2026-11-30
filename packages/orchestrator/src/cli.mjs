@@ -42,6 +42,19 @@ const store = new OrchestratorStore(databasePath);
 chmodSync(databasePath, 0o600);
 const print = value => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 const required = key => { if (!options[key]) throw new Error(`MISSING_${key.toUpperCase().replaceAll('-', '_')}`); return options[key]; };
+function taskConfig(task) {
+  const project = store.taskProject(task.id);
+  if (project.repository !== task.repository) throw new Error('TASK_REPOSITORY_NOT_ALLOWED');
+  runtimeConfig(project);
+  return project;
+}
+function requireBoundRemote(task, role = 'development') {
+  const remote = runtimeConfig(taskConfig(task)).remotes[role];
+  const cli = required('lingxi-cli'); const session = required('session');
+  if (remote.lingxiCli !== cli || remote.session !== session) {
+    throw new Error('TASK_REMOTE_BINDING_MISMATCH');
+  }
+}
 async function executeConfiguredAgent({ agent, prompt, remote, taskId, role, sandbox }) {
   const previous = [...store.events(taskId)].reverse().find(event => event.type === 'AGENT_SESSION' && event.data?.role === role)?.data?.sessionId;
   const args = resumeAgentArgs(agent, previous);
@@ -142,6 +155,9 @@ try {
       print({ preflightPassed: preflight.passed, failedChecks: preflight.checks.filter(check => check.exitCode !== 0).map(check => check.kind) });
     }
     if (!writeDisabledReason) createTask = async input => {
+      const project = readProject(projectPath); const runtime = runtimeConfig(project);
+      const preflight = await validateProjectRuntime(project);
+      if (!preflight.passed) throw new Error('PROJECT_PREFLIGHT_FAILED');
       const defaultBranch = project.defaultBranch ?? 'main';
       const head = await runProcess(runtime.gh ?? 'gh', ['api', `repos/${project.repository}/commits/${defaultBranch}`, '--jq', '.sha']);
       const baseSha = head.stdout.trim();
@@ -149,11 +165,11 @@ try {
       const id = `RND-${randomUUID().slice(0, 8).toUpperCase()}`;
       const branch = String(project.developmentBranchPattern).replaceAll('{taskId}', id);
       if (!/^[A-Za-z0-9._/-]+$/.test(branch) || branch.includes('..') || branch.startsWith('-')) throw new Error('PROJECT_BRANCH_PATTERN_UNSAFE');
-      return store.createTask(approvedTaskInput({ id, title: input.title, repository: project.repository, branch, baseSha, approvedBy: input.approvedBy, requirementContent: input.requirementContent, testCaseContent: input.testCaseContent }));
+      return store.createTask(approvedTaskInput({ id, title: input.title, repository: project.repository, branch, baseSha, approvedBy: input.approvedBy, requirementContent: input.requirementContent, testCaseContent: input.testCaseContent, projectConfig: project }));
     };
     if (!writeDisabledReason) runTask = async id => {
       const task = store.get(id);
-      if (task.repository !== project.repository) throw new Error('TASK_REPOSITORY_NOT_ALLOWED');
+      if (task.repository !== store.taskProject(id).repository) throw new Error('TASK_REPOSITORY_NOT_ALLOWED');
       if (runningTasks.has(id)) throw new Error('TASK_ALREADY_RUNNING');
       if (task.state !== 'TEST_CASES_APPROVED' || store.nodes(id).length) throw new Error('TASK_NOT_STARTABLE');
       const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'task-run-all', '--id', id, '--project', projectPath, '--home', home, '--max-steps', '10'], { stdio: 'ignore', detached: true });
@@ -210,12 +226,14 @@ try {
     print(await validateProjectRuntime(readProject(required('project'))));
   } else if (command === 'task-create') {
     for (const key of ['title', 'repository', 'branch', 'base-sha', 'approved-by']) required(key);
+    const project = readProject(required('project')); runtimeConfig(project);
+    if (project.repository !== options.repository) throw new Error('TASK_REPOSITORY_NOT_ALLOWED');
     const requirementFile = required('requirement-file'); const testCaseFile = required('test-case-file');
     const requirementContent = readFileSync(requirementFile, 'utf8'); const testCaseContent = readFileSync(testCaseFile, 'utf8');
     const requirementHash = sha256File(requirementFile); const testCaseHash = sha256File(testCaseFile);
     if (options['requirement-hash'] && options['requirement-hash'] !== requirementHash) throw new Error('APPROVED_REQUIREMENT_HASH_MISMATCH');
     if (options['test-case-hash'] && options['test-case-hash'] !== testCaseHash) throw new Error('APPROVED_TEST_CASE_HASH_MISMATCH');
-    print(store.createTask({ id: options.id, title: options.title, repository: options.repository, branch: options.branch, baseSha: options['base-sha'], requirementHash, testCaseHash, requirementContent, testCaseContent, approvedBy: options['approved-by'] }));
+    print(store.createTask({ id: options.id, title: options.title, repository: options.repository, branch: options.branch, baseSha: options['base-sha'], requirementHash, testCaseHash, requirementContent, testCaseContent, approvedBy: options['approved-by'], projectConfig: project }));
   } else if (command === 'document-draft') {
     const kind = required('kind'); const input = required('input'); const output = required('output');
     const args = options['args-json'] ? JSON.parse(options['args-json']) : [];
@@ -229,7 +247,7 @@ try {
   else if (command === 'task-show') { const id = required('id'); const nodes = store.nodes(id); print({ task: store.get(id), nodes, ready: nextNodes(nodes), blocked: blockedBy(nodes), workflows: store.workflows(id), artifacts: store.artifacts(id), events: store.events(id) }); }
   else if (command === 'task-plan') print(store.plan(required('id'), ['prepare-worktree', 'develop', 'git-verify', 'prepare-test-worktree', 'test', 'local-verify', 'ci', 'e2e', 'rc-build', 'rc']));
   else if (command === 'task-mirror') {
-    const task = store.get(required('id')); const project = readProject(required('project'));
+    const task = store.get(required('id')); const project = taskConfig(task);
     if (task.repository !== project.repository) throw new Error('TASK_REPOSITORY_NOT_ALLOWED');
     const remote = runtimeConfig(project).remotes.development;
     const result = await publishTaskSnapshot({ store, repository: project.repository, remote, remotePath: project.runtime?.taskMirror?.remotePath, remoteFinalPath: project.runtime?.taskMirror?.remoteFinalPath });
@@ -240,11 +258,11 @@ try {
   else if (command === 'artifact-record') { store.artifact(required('id'), required('kind'), required('location'), options.sha); print(store.artifacts(options.id)); }
   else if (command === 'task-transition') { store.transition(required('id'), required('state'), {}); print(store.get(options.id)); }
   else if (command === 'task-prompt') {
-    const project = readProject(required('project'));
     const task = store.get(required('id'));
+    const project = taskConfig(task);
     print(taskPrompt(task, options.role ?? 'developer', project, store.approvedDocuments(task.id)));
   } else if (command === 'task-agent-run') {
-    const task = store.get(required('id')); const project = readProject(required('project'));
+    const task = store.get(required('id')); const project = taskConfig(task);
     const role = options.role ?? 'developer'; const args = options['args-json'] ? JSON.parse(options['args-json']) : [];
     if (!Array.isArray(args)) throw new Error('AGENT_ARGS_MUST_BE_ARRAY');
     const kind = role === 'tester' ? 'test' : 'develop';
@@ -255,7 +273,7 @@ try {
     if (result.exitCode !== 0) store.transition(task.id, 'FIXING', { reason: 'AGENT_FAILED', role });
     print(result);
   } else if (command === 'task-run-next') {
-    const task = store.get(required('id')); const project = readProject(required('project')); const runtime = runtimeConfig(project);
+    const task = store.get(required('id')); const project = taskConfig(task); const runtime = runtimeConfig(project);
     if (!store.nodes(task.id).length) store.plan(task.id, ['prepare-worktree', 'develop', 'git-verify', 'prepare-test-worktree', 'test', 'local-verify', 'ci', 'e2e', 'rc-build', 'rc']);
     const action = nextAction(store.nodes(task.id));
     if (!action) { print({ action: null, reason: 'NO_READY_NODE' }); }
@@ -383,7 +401,8 @@ try {
     taskLockHeartbeat.unref?.();
     try {
     const steps = [];
-    const autoRelease = readProject(project).runtime?.release;
+    const taskProject = taskConfig(store.get(id));
+    const autoRelease = taskProject.runtime?.release;
     const rcVersion = () => store.rcRequest(id).version.split('-rc.')[0];
     for (let step = 0; step < maxSteps; step += 1) {
       if (taskLockLost) throw new Error('TASK_LOCK_LOST');
@@ -396,7 +415,7 @@ try {
         const releaseCommand = store.get(id).state === 'RELEASE_APPROVED' ? 'release-trigger' : 'release-wait';
         const releaseArgs = releaseCommand === 'release-trigger'
           ? [fileURLToPath(import.meta.url), releaseCommand, '--id', id, '--project', project, '--home', home, '--unit', autoRelease.unit, '--tag', rcVersion()]
-          : [fileURLToPath(import.meta.url), releaseCommand, '--id', id, '--home', home, '--gh', runtimeConfig(readProject(project)).gh ?? 'gh', '--unit', autoRelease.unit, '--required', autoRelease.required.join(',')];
+          : [fileURLToPath(import.meta.url), releaseCommand, '--id', id, '--home', home, '--gh', runtimeConfig(taskProject).gh ?? 'gh', '--unit', autoRelease.unit, '--required', autoRelease.required.join(',')];
         const releaseResult = await runProcess(process.execPath, releaseArgs);
         steps.push({ releaseCommand, ...releaseResult });
         if (releaseResult.exitCode !== 0 || releaseCommand === 'release-wait') break;
@@ -414,7 +433,7 @@ try {
       const action = nextAction(nodes);
       if (!action) break;
       store.event(id, 'TASK_NODE_DISPATCHED', { kind: action.kind, dispatchedAt: new Date().toISOString() });
-      const mirrorProject = readProject(project);
+      const mirrorProject = taskProject;
       const mirrorPath = mirrorProject.runtime?.taskMirror?.remotePath;
       if (mirrorPath) {
         try {
@@ -444,6 +463,7 @@ try {
     } finally { clearInterval(taskLockHeartbeat); store.release(taskLockKey, taskLockHolder); }
   } else if (command === 'task-prepare-worktree') {
     const task = store.get(required('id')); const worktree = join(required('worktree-root'), task.id);
+    requireBoundRemote(task);
     store.node(task.id, 'prepare-worktree', 'RUNNING', { worktree });
     const result = await runLingxiCommand({ cli: required('lingxi-cli'), session: required('session'), command: worktreeCommand({ baseSha: task.baseSha, branch: task.branch, worktree, repositoryRoot: options['repository-root'], shellKind: options['shell-kind'] ?? 'posix' }) });
     store.event(task.id, 'WORKTREE_PREPARED', { worktree, ...result });
@@ -451,7 +471,8 @@ try {
     if (result.exitCode !== 0) store.transition(task.id, 'BLOCKED_USER_DECISION', { reason: 'WORKTREE_PREPARE_FAILED' });
     print({ worktree, ...result });
   } else if (command === 'task-quality-run') {
-    const task = store.get(required('id')); const project = readProject(required('project')); const worktree = required('worktree');
+    const task = store.get(required('id')); const project = taskConfig(task); const worktree = required('worktree');
+    requireBoundRemote(task, 'test');
     store.transition(task.id, 'LOCAL_VERIFYING', { worktree }); store.node(task.id, 'local-verify', 'RUNNING', { worktree, commands: project.commands });
     const result = await runLingxiCommand({ cli: required('lingxi-cli'), session: required('session'), command: qualityCommand({ worktree, commands: project.commands, shellKind: options['shell-kind'] ?? 'posix' }), timeoutMs: Number(options['timeout-ms'] ?? 3600000) });
     store.event(task.id, 'QUALITY_COMMANDS_FINISHED', { worktree, commands: project.commands, ...result });
@@ -460,6 +481,7 @@ try {
     print(result);
   } else if (command === 'task-git-verify') {
     const task = store.get(required('id')); const worktree = required('worktree');
+    requireBoundRemote(task);
     const result = await runLingxiCommand({ cli: required('lingxi-cli'), session: required('session'), command: verificationCommand(worktree, task.branch, options['shell-kind'] ?? 'posix') });
     if (result.exitCode !== 0) throw new Error('GIT_VERIFICATION_COMMAND_FAILED');
     const remote = decodeLingxiResult(result.stdout); const branchSha = await getBranchSha({ gh: options.gh, repository: task.repository, branch: task.branch }); const evidence = parseVerification(remote.stdout ?? '', branchSha);
@@ -469,6 +491,7 @@ try {
     print(evidence);
   } else if (command === 'task-remote-exec') {
     const task = store.get(required('id'));
+    requireBoundRemote(task);
     store.transition(task.id, options.state ?? 'IMPLEMENTING', { executor: 'lingxi-cli', session: required('session') });
     const result = await runLingxiCommand({ cli: required('lingxi-cli'), session: options.session, command: required('remote-command') });
     store.event(task.id, 'REMOTE_COMMAND_FINISHED', { command: options['remote-command'], ...result });
@@ -520,7 +543,7 @@ try {
     store.approveRelease(required('id'), required('approved-by'), options.note ?? '');
     print(store.get(options.id));
   } else if (command === 'release-trigger') {
-    const task = store.get(required('id')); const project = readProject(required('project')); const runtime = runtimeConfig(project);
+    const task = store.get(required('id')); const project = taskConfig(task); const runtime = runtimeConfig(project);
     const unit = required('unit'); const tag = required('tag');
     if (task.state !== 'RELEASE_APPROVED') throw new Error('RELEASE_TRIGGER_REQUIRES_APPROVAL');
     if (!validFormalTag(unit, tag)) throw new Error('INVALID_FORMAL_RELEASE_TAG');

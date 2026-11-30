@@ -58,7 +58,7 @@ node packages/orchestrator/src/cli.mjs document-draft \
   --executable codex --args-json '["exec","-"]'
 # Review and approve both generated files before creating the task.
 node packages/orchestrator/src/cli.mjs task-create \
-  --id RND-001 --title "Add health endpoint" --repository owner/example-web \
+  --project ./project.json --id RND-001 --title "Add health endpoint" --repository owner/example-web \
   --branch feat/ai-RND-001 --base-sha HEAD \
   --approved-by your-name \
   --requirement-file ./requirement.md \
@@ -68,6 +68,8 @@ node packages/orchestrator/src/cli.mjs task-plan --id RND-001
 node packages/orchestrator/src/cli.mjs rc-request --id RND-001 --version 0.1.0-rc.1
 node packages/orchestrator/src/cli.mjs task-run-next --id RND-001 --project ./project.json
 ```
+
+Task creation requires a project configuration and stores a task-scoped snapshot in the private SQLite database. Changes to the project file affect subsequently created tasks, not the runtime of existing tasks. Keep credentials in environment variables or a credential store, not in project JSON. Existing tasks created before snapshots were introduced have no trustworthy original configuration and fail closed with `TASK_PROJECT_SNAPSHOT_MISSING`; inspect and recreate them rather than silently binding them to today's defaults. The snapshot fixes the configured session identifier; actual device identity must still be enforced by the LingXi session binding.
 
 `document-draft` only creates a draft and prints `approved: false`; it never creates a task or changes its acceptance criteria. Review the Markdown first. `task-create` requires `--approved-by`, reads both approved files, calculates and freezes their byte-level SHA-256 values, and writes the approval identity/time to the immutable event trail. Approved text is retained in private task-scoped document files; SQLite retains document hashes rather than the document bodies. Agents receive the exact reviewed requirements and test cases after integrity validation; normal task/list/dashboard responses expose hashes and metadata only.
 

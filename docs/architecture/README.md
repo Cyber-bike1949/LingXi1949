@@ -60,3 +60,6 @@ On Linux, an approved trusted project may opt into a rootless Docker runner for 
 
 
 The task status mirror additionally scrubs common credential forms (Bearer tokens, named secrets and Feishu webhook URLs) from projected strings before transfer. This is defense in depth, not a guarantee against arbitrary secrets; the mirror continues to omit raw agent output and retains its event-field allowlist.
+
+
+Each newly created task persists its project configuration in its controller SQLite record. Task execution, mirroring, and release use that task snapshot rather than the latest project file; manual remote operations check the configured executor and session. Legacy tasks without a snapshot fail closed. The snapshot pins configured session identifiers, and device identity must additionally be enforced by the LingXi session boundary. Credentials are not project configuration and must remain in environment variables or a credential store.

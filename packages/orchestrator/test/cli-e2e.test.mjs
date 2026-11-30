@@ -38,7 +38,7 @@ process.exit(0);`);
     workflows: { required: ['CI'], e2eRequired: ['E2E'], e2eDispatch: { workflow: 'e2e.yml' }, rc: { workflow: 'lingxi-rc.yml', required: ['LingXi RC Build'] } }, release: { autoAfterGate: true, approvedBy: 'approved-baseline:v6.0', unit: 'obsidian-plugin', required: ['Obsidian Plugin Release'] }
   } }));
   const requirement = join(root, 'requirement.md'); const cases = join(root, 'cases.md'); writeFileSync(requirement, '# Requirement\n'); writeFileSync(cases, '# Cases\n');
-  const create = await runProcess(process.execPath, [cli, 'task-create', '--home', home, '--id', 'RND-E2E', '--title', 'E2E', '--repository', 'owner/example', '--branch', 'feat/ai-RND-E2E', '--base-sha', sha, '--approved-by', 'tester', '--requirement-file', requirement, '--test-case-file', cases]);
+  const create = await runProcess(process.execPath, [cli, 'task-create', '--home', home, '--project', project, '--id', 'RND-E2E', '--title', 'E2E', '--repository', 'owner/example', '--branch', 'feat/ai-RND-E2E', '--base-sha', sha, '--approved-by', 'tester', '--requirement-file', requirement, '--test-case-file', cases]);
   assert.equal(create.exitCode, 0, create.stderr);
   const request = await runProcess(process.execPath, [cli, 'rc-request', '--home', home, '--id', 'RND-E2E', '--version', '1.0.0-rc.1']);
   assert.equal(request.exitCode, 0, request.stderr);

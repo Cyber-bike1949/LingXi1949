@@ -17,6 +17,12 @@ export class OrchestratorStore {
       CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS locks (key TEXT PRIMARY KEY, holder TEXT NOT NULL, expires_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS notification_outbox (id TEXT PRIMARY KEY, dedupe_key TEXT NOT NULL UNIQUE, task_id TEXT NOT NULL, event_type TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL, next_attempt_at TEXT NOT NULL, last_error TEXT, created_at TEXT NOT NULL, sent_at TEXT);`);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const taskColumns = new Set(this.db.prepare('PRAGMA table_info(tasks)').all().map(column => column.name));
+      if (!taskColumns.has('project_config')) this.db.exec('ALTER TABLE tasks ADD COLUMN project_config TEXT');
+      this.db.exec('COMMIT');
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
     const columns = new Set(this.db.prepare('PRAGMA table_info(tasks)').all().map(column => column.name));
     const legacyRequirement = columns.has('requirement_content');
     const legacyTestCases = columns.has('test_case_content');
@@ -42,7 +48,7 @@ export class OrchestratorStore {
     const now = new Date().toISOString();
     const task = { id, title: input.title, repository: input.repository, branch: input.branch, baseSha: input.baseSha, state: 'TEST_CASES_APPROVED', requirementHash: input.requirementHash, testCaseHash: input.testCaseHash, createdAt: now, updatedAt: now };
     this.approvedDocumentStore.writePair(id, input.requirementContent, input.testCaseContent, task.requirementHash, task.testCaseHash);
-    this.db.prepare('INSERT INTO tasks (id,title,repository,branch,base_sha,state,requirement_hash,test_case_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(task.id, task.title, task.repository, task.branch, task.baseSha, task.state, task.requirementHash, task.testCaseHash, now, now);
+    this.db.prepare('INSERT INTO tasks (id,title,repository,branch,base_sha,state,requirement_hash,test_case_hash,created_at,updated_at,project_config) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(task.id, task.title, task.repository, task.branch, task.baseSha, task.state, task.requirementHash, task.testCaseHash, now, now, input.projectConfig ? JSON.stringify(input.projectConfig) : null);
     this.event(id, 'TASK_CREATED', { ...task, approvalFrozen: true, requirementApprovedBy: input.approvedBy ?? null, testCasesApprovedBy: input.approvedBy ?? null, approvedAt: now });
     return task;
   }
@@ -102,6 +108,12 @@ export class OrchestratorStore {
     const row = this.db.prepare('SELECT * FROM tasks WHERE id=?').get(id);
     if (!row) throw new Error('TASK_NOT_FOUND');
     return { id: row.id, title: row.title, repository: row.repository, branch: row.branch, baseSha: row.base_sha, state: row.state, requirementHash: row.requirement_hash, testCaseHash: row.test_case_hash, createdAt: row.created_at, updatedAt: row.updated_at };
+  }
+  taskProject(id) {
+    const row = this.db.prepare('SELECT project_config FROM tasks WHERE id=?').get(id);
+    if (!row) throw new Error('TASK_NOT_FOUND');
+    if (!row.project_config) throw new Error('TASK_PROJECT_SNAPSHOT_MISSING');
+    return JSON.parse(row.project_config);
   }
   approvedDocuments(id) {
     const row = this.db.prepare('SELECT requirement_hash,test_case_hash FROM tasks WHERE id=?').get(id);
