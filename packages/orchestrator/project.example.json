@@ -20,12 +20,14 @@
     },
     "agent": {
       "executable": "codex",
-      "args": ["exec", "--ignore-user-config", "--sandbox", "read-only", "--ephemeral", "-"],
+      "args": ["exec", "--ignore-user-config", "--sandbox", "read-only", "--json", "-"],
+      "resumeArgs": ["exec", "resume", "{sessionId}", "--ignore-user-config", "--sandbox", "read-only", "--json", "-"],
+      "resumeNativeSession": true,
       "target": "local",
       "mcp": {
         "name": "lingxi-orchestrator",
         "command": "/absolute/path/to/node",
-        "serverArgs": ["/absolute/path/to/packages/remote/packages/lingxi-mcp/cli.mjs", "serve", "--home", "/absolute/path/to/lingxi-mcp-home", "--session", "existing-session-id"],
+        "serverArgs": ["/absolute/path/to/packages/remote/packages/lingxi-mcp/cli.mjs", "serve", "--home", "/absolute/path/to/lingxi-mcp-home", "--session", "linux-development-session-id"],
         "defaultToolsApprovalMode": "approve"
       },
       "timeoutMs": 3600000
@@ -37,7 +39,7 @@
       "mcp": {
         "name": "lingxi-orchestrator",
         "command": "/absolute/path/to/node",
-        "serverArgs": ["/absolute/path/to/packages/remote/packages/lingxi-mcp/cli.mjs", "serve", "--home", "/absolute/path/to/lingxi-mcp-home", "--session", "existing-session-id"],
+        "serverArgs": ["/absolute/path/to/packages/remote/packages/lingxi-mcp/cli.mjs", "serve", "--home", "/absolute/path/to/lingxi-mcp-home", "--session", "linux-test-session-id"],
         "defaultToolsApprovalMode": "approve"
       },
       "timeoutMs": 3600000
@@ -55,6 +57,9 @@
         "inputs": { "artifact_path": "dist" }
       }
     },
+    "quota": { "defaultWaitMs": 1800000, "maxWaitMs": 7200000, "maxTotalWaitMs": 86400000 },
+    "release": { "autoAfterGate": true, "unit": "obsidian-plugin", "required": ["Obsidian Plugin Release"], "approvedBy": "approved-baseline:v6.0" },
+    "notifications": { "feishuWebhookEnv": "LINGXI_FEISHU_WEBHOOK" },
     "taskMirror": {
       "remotePath": ".lingxi-orchestrator\\tasks.json",
       "remoteFinalPath": "/var/lib/lingxi/orchestrator-status/tasks.json"

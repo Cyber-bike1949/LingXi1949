@@ -42,7 +42,13 @@ async function prepare(target, name) {
   const paired = await cli(home, 'pair', '--name', name, '--ticket-file', ticket);
   const selected = await cli(home, 'select', '--device', paired.deviceId, '--workdir', target.work, '--shell', process.platform === 'win32' ? process.env.ComSpec : '/bin/sh');
   assert.equal(selected.deviceId, paired.deviceId);
-  const child = spawn(process.execPath, [cliPath, 'serve', '--session', selected.session, '--home', home, '--loopback', 'true'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const pinned = await cli(home, 'binding', '--session', selected.session);
+  assert.equal(pinned.deviceId, paired.deviceId);
+  assert.equal(pinned.workDir, selected.workDir);
+  assert.equal(pinned.shell, selected.shell);
+  await assert.rejects(cli(home, 'exec', '--session', selected.session, '--command', 'echo SHOULD_NOT_RUN', '--expected-device', 'wrong-device'), /SESSION_BINDING_MISMATCH/);
+  const child = spawn(process.execPath, [cliPath, 'serve', '--session', selected.session, '--home', home, '--loopback', 'true',
+    '--expected-device', pinned.deviceId, '--expected-workdir', pinned.workDir, '--expected-shell', pinned.shell], { stdio: ['pipe', 'pipe', 'pipe'] });
   children.push(child);
   let logs = ''; child.stderr.on('data', bytes => { logs += bytes; });
   const pending = new Map(); let nextId = 0;
@@ -78,7 +84,7 @@ try {
   assert.equal(duplicate.task_id, writes[0].task_id);
   const read = await b1.call('remote_read', { requestId: 'read', path: 'test.txt' });
   assert.equal(read.result.result.content, '设备 C');
-  const command = await b1.call('remote_exec', { requestId: 'exec', command: process.platform === 'win32' ? '<nul set /p =stdout& <nul set /p =stderr 1>&2& exit /b 7' : 'printf stdout; printf stderr >&2; exit 7' });
+  const command = await b1.call('remote_exec', { requestId: 'exec', command: process.platform === 'win32' ? '<nul set /p =stdout& <nul 1>&2 set /p =stderr& exit /b 7' : 'printf stdout; printf stderr >&2; exit 7' });
   assert.equal(command.status, 'FAILED'); assert.equal(command.stdout, 'stdout'); assert.equal(command.stderr, 'stderr'); assert.equal(command.result.exitCode, 7);
   const timed = await b1.call('remote_exec', { requestId: 'timeout', command: process.platform === 'win32' ? 'ping -n 15 127.0.0.1 >nul' : 'sleep 10', timeoutMs: 30 });
   assert.equal(timed.status, 'TIMED_OUT');
