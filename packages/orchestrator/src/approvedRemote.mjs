@@ -4,10 +4,19 @@ import { tmpdir } from 'node:os';
 import { join, posix, win32 } from 'node:path';
 import { runLingxiDownload } from './remote.mjs';
 
+function comparableWindowsPath(value) {
+  if (/^\\\\\?\\UNC\\/i.test(value)) return '\\\\' + value.slice(8);
+  if (/^\\\\\?\\[a-z]:\\/i.test(value)) return value.slice(4);
+  if (/^\\\\[?.]\\/.test(value)) throw new Error('APPROVED_DOCUMENT_PATH_INVALID');
+  return value;
+}
+
 export function documentRemotePath(remote, requested) {
   if (typeof requested !== 'string' || !requested || requested.includes('\0')) throw new Error('APPROVED_DOCUMENT_PATH_INVALID');
   const path = remote.shellKind === 'cmd' ? win32 : posix;
-  const root = remote.binding?.workDir;
+  const originalRoot = remote.binding?.workDir;
+  const root = remote.shellKind === 'cmd' && originalRoot ? comparableWindowsPath(originalRoot) : originalRoot;
+  requested = remote.shellKind === 'cmd' ? comparableWindowsPath(requested) : requested;
   if (!root || !path.isAbsolute(root)) throw new Error('TASK_DEVICE_BINDING_MISSING');
   const relative = path.isAbsolute(requested) ? path.relative(root, requested) : path.normalize(requested);
   if (!relative || relative === '.' || path.isAbsolute(relative) || relative.split(/[\\/]/).includes('..')) {

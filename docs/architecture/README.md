@@ -73,3 +73,5 @@ New task snapshots record the LingXi session's device ID, work directory and she
 Remote-path approvals record a device ID, paths, approval metadata, and byte hashes. The controller downloads each document through the pinned session into a private temporary directory, verifies its bytes, and removes the temporary files. Each task stage and release action repeats the verification; a mismatch or inaccessible source blocks the task. The historical local-body intake continues to use private task document copies and does not verify an external source path.
 
 The sanitized task mirror exposes remote approval device ID, document paths, hashes and approval time so the Obsidian task view can display them. It does not include the approved document bodies; the view can retrieve and preview the file through the matching paired device after verifying its approved hash; it does not approve or edit files.
+
+Windows Agent bindings may use extended-length drive or UNC paths. Remote document containment comparisons normalize those prefixes before checking the requested path; device namespace paths are rejected. The original bound directory still governs remote file access.

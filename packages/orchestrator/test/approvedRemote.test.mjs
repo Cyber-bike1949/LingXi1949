@@ -24,4 +24,10 @@ test('reads approved files from the pinned session and rejects changed content',
   const windows={shellKind:'cmd',binding:{workDir:'D:\\project\\root'}};
   assert.equal(documentRemotePath(windows,'D:\\project\\root\\迭代\\需求.md'),'迭代\\需求.md');
   assert.throws(()=>documentRemotePath(windows,'D:\\outside\\需求.md'),/APPROVED_DOCUMENT_OUTSIDE_BINDING/);
+  const namespaced={shellKind:'cmd',binding:{workDir:String.raw`\\?\D:\project\root`}};
+  assert.equal(documentRemotePath(namespaced,String.raw`D:\project\root\迭代\需求.md`),String.raw`迭代\需求.md`);
+  assert.throws(()=>documentRemotePath(namespaced,String.raw`D:\outside\需求.md`),/APPROVED_DOCUMENT_OUTSIDE_BINDING/);
+  const unc={shellKind:'cmd',binding:{workDir:String.raw`\\?\UNC\server\share\root`}};
+  assert.equal(documentRemotePath(unc,String.raw`\\server\share\root\doc.md`),'doc.md');
+  assert.throws(()=>documentRemotePath(windows,String.raw`\\.\C:\secret`),/APPROVED_DOCUMENT_PATH_INVALID/);
 });

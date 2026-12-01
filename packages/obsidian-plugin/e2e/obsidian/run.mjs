@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { createRequire } from 'node:module';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile, readFile, cp, rename } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, win32 } from 'node:path';
 import { tmpdir, cpus, totalmem } from 'node:os';
 import { createHash, randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
@@ -207,7 +207,8 @@ try {
     await command(`LINGXI_RECONNECTED_${randomBytes(6).toString('hex')}`);
   });
   await record(5, async () => {
-    const approvedPath = join(work, 'approved-requirement.md');
+    const normalApprovedPath = join(work, 'approved-requirement.md');
+    const approvedPath = process.platform === 'win32' ? win32.toNamespacedPath(normalApprovedPath) : normalApprovedPath;
     const approvedText = 'APPROVED_UI_PREVIEW_MARKER';
     await writeFile(approvedPath, approvedText);
     const approvedHash = createHash('sha256').update(approvedText).digest('hex');
