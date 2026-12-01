@@ -317,7 +317,7 @@ export class RemoteTasksView extends ItemView {
         renderEvents();
         const pageRefs = value(task, 'eventPages');
         if (Array.isArray(pageRefs) && pageRefs.length) {
-          const remaining = [...pageRefs].reverse();
+          const remaining: unknown[] = [...pageRefs as unknown[]].reverse();
           const load = history.createEl('button', { text: '读取更早历史事件' });
           const feedback = history.createEl('p', { attr: { role: 'status' } });
           const selectedDevice = this.deviceId;
@@ -343,7 +343,7 @@ export class RemoteTasksView extends ItemView {
               if (!isRecord(page) || page.source !== 'lingxi-orchestrator-events' || page.taskId !== id || !Array.isArray(page.events) || page.events.length > 100) throw new Error('历史事件任务或格式不匹配。');
               if (this.deviceId !== selectedDevice || !container.isConnected) return;
               const merged = new Map<string, unknown>();
-              for (const event of [...page.events, ...events]) {
+              for (const event of [...page.events as unknown[], ...events]) {
                 const eventId = text(value(event, 'id'));
                 if (!eventId) throw new Error('历史事件缺少事件 ID。');
                 merged.set(eventId, event);
