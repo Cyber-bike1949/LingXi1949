@@ -459,6 +459,13 @@ try {
     if (runnerCpuPercent > criteria.maxRunnerCpuPercent) throw new Error('TRACE test runner CPU use exceeded the fixed single-core limit');
     if (rssGrowthBytes > criteria.maxRunnerRssGrowthBytes) throw new Error('TRACE test runner RSS growth exceeded the fixed resource limit');
     if (rendererHeapGrowthBytes !== null && rendererHeapGrowthBytes > criteria.maxRendererHeapGrowthBytes) throw new Error('TRACE renderer heap growth exceeded the fixed resource limit');
+    await tasksView.locator('input[type="text"]').fill(join(work, 'missing-task-status.json'));
+    await tasksView.getByRole('button', { name: '刷新任务' }).click();
+    await tasksView.locator('p').filter({ hasText: /PULL_FAILED|not found|no such|找不到|不存在|os error/i }).first().waitFor();
+    if (await tasksView.locator('details').count() !== 0) throw new Error('Different mirror path reused stale task cache');
+    await tasksView.locator('input[type="text"]').fill(fixturePath);
+    await tasksView.getByRole('button', { name: '刷新任务' }).click();
+    await task.waitFor();
     // Keep the rendered snapshot visible while ensuring screenshots contain no absolute paths.
     await tasksView.locator('input[type="text"]').fill('');
     await tasksView.locator('input[type="text"]').blur();

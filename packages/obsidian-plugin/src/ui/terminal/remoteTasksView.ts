@@ -16,6 +16,7 @@ export class RemoteTasksView extends ItemView {
   private busy = false;
   private lastOrchestratorSnapshot: Record<string, unknown> | null = null;
   private lastSyncAt = '';
+  private lastSnapshotSource = '';
 
   private readonly plugin: TerminalPlugin;
 
@@ -70,12 +71,16 @@ export class RemoteTasksView extends ItemView {
   private async refresh(container: HTMLElement): Promise<void> {
     if (this.busy) return;
     this.busy = true;
+    const requestedSource = `${this.deviceId}\n${this.snapshotPath}\n${this.source}`;
+    const requestedDevice = this.deviceId;
+    const requestedPath = this.snapshotPath;
     container.empty();
     try {
       if (!this.deviceId || !this.snapshotPath.toLowerCase().endsWith('.json')) throw new Error('请选择被控设备并填写 JSON 镜像路径。');
       const connections = this.plugin.getDeviceConnectionManager();
       await connections.connect(this.deviceId);
-      const result = await connections.createTransferPuller(this.deviceId, this.snapshotPath).run();
+      const result = await connections.createTransferPuller(requestedDevice, requestedPath).run();
+      if (`${this.deviceId}\n${this.snapshotPath}\n${this.source}` !== requestedSource) return;
       if (!result.success) throw new Error(result.message);
       if (result.files.length !== 1 || result.files[0].data.length > 512 * 1024) throw new Error('任务记录格式或大小不正确。');
       const raw: unknown = JSON.parse(new TextDecoder().decode(result.files[0].data));
@@ -83,6 +88,7 @@ export class RemoteTasksView extends ItemView {
       if (this.source === 'orchestrator' && !isOrchestrator) throw new Error('该文件不是 LingXi 编排器任务镜像。');
       if (this.source === 'mcp' && isOrchestrator) throw new Error('请选择“研发编排任务”数据类型以查看此镜像。');
       if (this.source === 'orchestrator' && isRecord(raw)) {
+        this.lastSnapshotSource = requestedSource;
         this.lastOrchestratorSnapshot = raw;
         this.lastSyncAt = new Date().toISOString();
         this.renderOrchestratorSnapshot(container, raw);
@@ -102,8 +108,9 @@ export class RemoteTasksView extends ItemView {
       if (!tasks.length) container.createEl('p', { text: '暂无任务记录。' });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (`${this.deviceId}\n${this.snapshotPath}\n${this.source}` !== requestedSource) return;
       container.empty();
-      if (this.source === 'orchestrator' && this.lastOrchestratorSnapshot) {
+      if (this.source === 'orchestrator' && this.lastSnapshotSource === requestedSource && this.lastOrchestratorSnapshot) {
         this.renderOrchestratorSnapshot(container, this.lastOrchestratorSnapshot);
         const notice = container.createEl('p', { text: `连接中断：${message} · 最近同步：${this.lastSyncAt || '未知'}` });
         notice.addClass('termesh-task-sync-warning');
