@@ -171,9 +171,15 @@ try {
     await home();
   });
   await record(1, async () => {
+    for (const candidate of context.pages()) {
+      if (candidate === page) continue;
+      const hasSettings = await candidate.locator('.mod-settings').count().catch(() => 0);
+      if (hasSettings) await candidate.close();
+    }
+    await page.bringToFront();
     const settings = page.locator('.mod-settings:visible');
     if (await settings.isVisible()) {
-      await settings.locator('.modal-close-button').click();
+      await settings.locator('.modal-close-button, .modal-header-button').first().click();
       await settings.waitFor({ state: 'hidden' });
     }
     await page.locator('.termesh-device-card.is-local').click();
@@ -282,7 +288,7 @@ try {
         throw new Error('Approved preview rejected: ' + await page.locator('.notice').allTextContents());
       }),
     ]);
-    await preview.locator('.modal-close-button').click();
+    await preview.locator('.modal-close-button, .modal-header-button').first().click();
     await preview.waitFor({ state: 'hidden' });
     await writeFile(approvedPath, 'CHANGED_UI_PREVIEW_MARKER');
     await documents.getByRole('button', { name: '查看需求文档' }).click();
