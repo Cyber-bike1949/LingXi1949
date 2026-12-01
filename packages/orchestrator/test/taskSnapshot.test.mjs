@@ -8,7 +8,7 @@ test('projects task progress and test report links without copying raw agent out
     list: () => [{ id: 'RND-001', repository: 'owner/demo', state: 'RC_READY' }],
     events: () => [
       { type: 'TASK_NODE_DISPATCHED', data: { kind: 'develop' }, createdAt: '2026-01-01T00:00:00Z' },
-      { type: 'TASK_NODE_FINISHED', data: { kind: 'develop', state: 'SUCCEEDED' }, createdAt: '2026-01-01T00:01:00Z' },
+      { type: 'TASK_NODE_FINISHED', data: { kind: 'develop', state: 'SUCCEEDED', level: 'INFO', component: 'scheduler' }, createdAt: '2026-01-01T00:01:00Z' },
       { type: 'AGENT_FINISHED', data: { role: 'tester', stdout: 'testResults: 7/7 passed\n**handoffReport**: [report](https://github.com/owner/demo/blob/abc/TEST-HANDOFF.md)\nPRIVATE_SECRET=do-not-copy' }, createdAt: '2026-01-01T00:02:00Z' },
     ],
     nodes: () => [{ kind: 'test', state: 'SUCCEEDED', updatedAt: 'now', data: { exitCode: 0, stdout: 'PRIVATE_SECRET=do-not-copy' } }],
@@ -17,6 +17,8 @@ test('projects task progress and test report links without copying raw agent out
   };
   const snapshot = buildTaskSnapshot(store, 'owner/demo');
   assert.equal(snapshot.schemaVersion, 1);
+  assert.equal(snapshot.tasks[0].events[1].data.level, 'INFO');
+  assert.equal(snapshot.tasks[0].events[1].data.component, 'scheduler');
   assert.equal(snapshot.tasks[0].currentNode, null);
   assert.equal(snapshot.tasks[0].testReport.url, 'https://github.com/owner/demo/blob/abc/TEST-HANDOFF.md');
   assert.match(snapshot.tasks[0].testReport.results, /7\/7 passed/);

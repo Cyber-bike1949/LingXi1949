@@ -75,3 +75,5 @@ Remote-path approvals record a device ID, paths, approval metadata, and byte has
 The sanitized task mirror exposes remote approval device ID, document paths, hashes and approval time so the Obsidian task view can display them. It does not include the approved document bodies; the view can retrieve and preview the file through the matching paired device after verifying its approved hash; it does not approve or edit files.
 
 Windows Agent bindings may use extended-length drive or UNC paths. Remote document containment comparisons normalize those prefixes before checking the requested path; device namespace paths are rejected. The original bound directory still governs remote file access.
+
+The task mirror preserves explicit event level and component fields through the existing sanitized allowlist. The Obsidian view intersects category, level, component and keyword filters; missing level/component metadata is selectable as unrecorded rather than inferred. Filtering does not change controller logging or recover events outside the bounded mirror.

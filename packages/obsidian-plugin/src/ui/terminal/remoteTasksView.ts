@@ -246,6 +246,16 @@ export class RemoteTasksView extends ItemView {
         filter.createEl('option', { text: '阶段事件', attr: { value: 'stage' } });
         filter.createEl('option', { text: '异常事件', attr: { value: 'error' } });
         const search = toolbar.createEl('input', { attr: { type: 'search', placeholder: '搜索事件', 'aria-label': '搜索事件' } });
+        const selectors = (label: string, key: string): HTMLSelectElement => {
+          const select = toolbar.createEl('select', { attr: { 'aria-label': label } });
+          select.createEl('option', { text: label + '：全部', attr: { value: '' } });
+          const values = [...new Set(events.map(event => text(value(value(event, 'data'), key))).filter(Boolean))].sort();
+          for (const item of values) select.createEl('option', { text: item, attr: { value: item } });
+          select.createEl('option', { text: '未记录', attr: { value: '__missing__' } });
+          return select;
+        };
+        const levelFilter = selectors('事件级别', 'level');
+        const componentFilter = selectors('事件组件', 'component');
         const list = history.createDiv({ cls: 'termesh-task-events-list' });
         let visibleCount = 50;
         const renderEvents = (): void => {
@@ -254,6 +264,10 @@ export class RemoteTasksView extends ItemView {
           const visible = [...events].reverse().filter(item => {
             const type = text(value(item, 'type'));
             const data = value(item, 'data');
+            for (const [select, key] of [[levelFilter, 'level'], [componentFilter, 'component']] as const) {
+              const actual = text(value(data, key));
+              if (select.value === '__missing__' ? Boolean(actual) : select.value && select.value !== actual) return false;
+            }
             const state = text(value(data, 'state'));
             const reason = text(value(data, 'reason'));
             const isError = /fail|error|blocked|unknown|timeout|denied/i.test(`${type} ${state} ${reason}`);
@@ -281,6 +295,7 @@ export class RemoteTasksView extends ItemView {
             more.addEventListener('click', () => { visibleCount += 50; renderEvents(); });
           }
         };
+        for (const select of [levelFilter, componentFilter]) select.addEventListener('change', () => { visibleCount = 50; renderEvents(); });
         filter.addEventListener('change', () => { visibleCount = 50; renderEvents(); });
         search.addEventListener('input', () => { visibleCount = 50; renderEvents(); });
         renderEvents();

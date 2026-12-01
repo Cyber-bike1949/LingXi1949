@@ -70,7 +70,7 @@ function projectTask(store, task) {
     eventCount: events.length,
     eventsTruncated: events.length > 100,
     events: events.slice(-100).map(event => {
-      const data = Object.fromEntries(Object.entries(event.data ?? {}).filter(([key]) => ['kind', 'state', 'reason', 'role', 'source', 'sha', 'workflow', 'version', 'tag', 'releaseUrl', 'exitCode', 'errorCode', 'traceId', 'executionId'].includes(key)));
+      const data = Object.fromEntries(Object.entries(event.data ?? {}).filter(([key]) => ['level', 'component', 'kind', 'state', 'reason', 'role', 'source', 'sha', 'workflow', 'version', 'tag', 'releaseUrl', 'exitCode', 'errorCode', 'traceId', 'executionId'].includes(key)));
       if (typeof data.reason === 'string') data.reason = redactSnapshot(data.reason).slice(0, 200);
       const durationMs = eventDurations.get(event.id);
       if (durationMs !== undefined) data.durationMs = durationMs;

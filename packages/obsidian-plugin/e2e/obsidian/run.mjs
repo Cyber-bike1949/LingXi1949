@@ -241,7 +241,7 @@ try {
           id: 'UI-EVENT-' + index,
           type: index === 1999 ? 'NODE_FAILED' : 'TRACE',
           createdAt: new Date(1700000000000 + index * 1000).toISOString(),
-          data: { reason: index === 1999 ? 'UI_DIAGNOSTIC_MARKER' : 'TRACE_MARKER_' + index },
+          data: { level: index === 1999 ? 'ERROR' : 'TRACE', component: index === 1999 ? 'e2e' : 'runner', reason: index === 1999 ? 'UI_DIAGNOSTIC_MARKER' : 'TRACE_MARKER_' + index },
         })),
         eventCount: 2000,
         eventsTruncated: false,
@@ -312,6 +312,14 @@ try {
     await history.getByLabel('搜索事件').fill('NO_MATCH_MARKER');
     await history.getByText('没有符合筛选条件的事件。').waitFor();
     await history.getByLabel('搜索事件').fill('');
+    await history.getByLabel('事件级别').selectOption('ERROR');
+    if (await history.locator('.termesh-task-event').count() !== 1) throw new Error('Level filter mixed unrelated events');
+    await history.getByLabel('事件组件').selectOption('runner');
+    if (await history.locator('.termesh-task-event').count() !== 0) throw new Error('Combined filters must intersect');
+    await history.getByLabel('事件组件').selectOption('e2e');
+    if (await history.locator('.termesh-task-event').count() !== 1) throw new Error('Component filter lost event');
+    await history.getByLabel('事件级别').selectOption('');
+    await history.getByLabel('事件组件').selectOption('');
     report.taskEventCoverage = ['pagination', 'error-filter', 'event-id', 'search', 'empty-results'];
     const secondTask = structuredClone(snapshot.tasks[0]);
     secondTask.id = 'RND-UI-002';
