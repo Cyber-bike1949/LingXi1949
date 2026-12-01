@@ -79,3 +79,5 @@ Windows Agent bindings may use extended-length drive or UNC paths. Remote docume
 The task mirror preserves explicit event level and component fields through the existing sanitized allowlist. The Obsidian view intersects category, level, component and keyword filters; missing level/component metadata is selectable as unrecorded rather than inferred. Filtering does not change controller logging or recover events outside the bounded mirror.
 
 Approved-document preview keeps read/verification progress and final success or failure beside its action, in addition to transient notices. Content is still displayed only after the approved hash matches.
+
+Event filters also intersect the explicit stage kind, so users can select one stage rather than only the stage-event category. Missing stage metadata remains visibly unrecorded.

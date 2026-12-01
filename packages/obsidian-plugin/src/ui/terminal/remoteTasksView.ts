@@ -261,6 +261,7 @@ export class RemoteTasksView extends ItemView {
           select.createEl('option', { text: '未记录', attr: { value: '__missing__' } });
           return select;
         };
+        const stageFilter = selectors('事件阶段', 'kind');
         const levelFilter = selectors('事件级别', 'level');
         const componentFilter = selectors('事件组件', 'component');
         const list = history.createDiv({ cls: 'termesh-task-events-list' });
@@ -271,7 +272,7 @@ export class RemoteTasksView extends ItemView {
           const visible = [...events].reverse().filter(item => {
             const type = text(value(item, 'type'));
             const data = value(item, 'data');
-            for (const [select, key] of [[levelFilter, 'level'], [componentFilter, 'component']] as const) {
+            for (const [select, key] of [[stageFilter, 'kind'], [levelFilter, 'level'], [componentFilter, 'component']] as const) {
               const actual = text(value(data, key));
               if (select.value === '__missing__' ? Boolean(actual) : select.value && select.value !== actual) return false;
             }
@@ -302,7 +303,7 @@ export class RemoteTasksView extends ItemView {
             more.addEventListener('click', () => { visibleCount += 50; renderEvents(); });
           }
         };
-        for (const select of [levelFilter, componentFilter]) select.addEventListener('change', () => { visibleCount = 50; renderEvents(); });
+        for (const select of [stageFilter, levelFilter, componentFilter]) select.addEventListener('change', () => { visibleCount = 50; renderEvents(); });
         filter.addEventListener('change', () => { visibleCount = 50; renderEvents(); });
         search.addEventListener('input', () => { visibleCount = 50; renderEvents(); });
         renderEvents();
