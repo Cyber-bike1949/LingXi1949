@@ -130,6 +130,20 @@ export class OrchestratorStore {
     };
   }
   events(id) { return this.db.prepare('SELECT id,type,data,created_at FROM events WHERE task_id=? ORDER BY created_at,rowid').all(id).map(row => ({ id: row.id, type: row.type, data: JSON.parse(row.data), createdAt: row.created_at })); }
+  eventPage(id, { after = null, limit = 100 } = {}) {
+    this.get(id);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('EVENT_PAGE_LIMIT_INVALID');
+    let cursor = 0;
+    if (after !== null) {
+      const row = this.db.prepare('SELECT rowid AS position FROM events WHERE task_id=? AND id=?').get(id, after);
+      if (!row) throw new Error('EVENT_CURSOR_INVALID');
+      cursor = row.position;
+    }
+    const rows = this.db.prepare('SELECT id,type,data,created_at FROM events WHERE task_id=? AND rowid>? ORDER BY rowid LIMIT ?').all(id, cursor, limit + 1);
+    const hasMore = rows.length > limit;
+    const events = rows.slice(0, limit).map(row => ({ id: row.id, type: row.type, data: JSON.parse(row.data), createdAt: row.created_at }));
+    return { events, hasMore, nextCursor: events.at(-1)?.id ?? after };
+  }
   deliverySha(id) {
     const row = this.db.prepare("SELECT data FROM events WHERE task_id=? AND type='GIT_VERIFIED' ORDER BY created_at DESC LIMIT 1").get(id);
     if (!row) throw new Error('DELIVERY_SHA_NOT_VERIFIED');

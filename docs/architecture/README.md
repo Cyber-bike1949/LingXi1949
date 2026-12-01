@@ -81,3 +81,5 @@ The task mirror preserves explicit event level and component fields through the 
 Approved-document preview keeps read/verification progress and final success or failure beside its action, in addition to transient notices. Content is still displayed only after the approved hash matches.
 
 Event filters also intersect the explicit stage kind, so users can select one stage rather than only the stage-event category. Missing stage metadata remains visibly unrecorded.
+
+The controller exposes GET /tasks/:id/events?after=<event-id>&limit=100 under the existing API authentication. Pages retain stable event IDs and sanitize data with the same public event projection. Cursors resolve only within their task; pages follow insertion order and can poll for later appends. The page size is bounded to 100. This controller endpoint is not yet wired to the device mirror or Obsidian historical-event transport; the 100-event mirror limitation remains.

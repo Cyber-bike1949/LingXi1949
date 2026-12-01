@@ -158,3 +158,29 @@ test('blocks a task after its configured maximum total quota wait', () => {
   assert.ok(store.events(task.id).some(event => event.type === 'QUOTA_WAIT_LIMIT_REACHED'));
   store.close();
 });
+
+test('pages durable events with task-scoped cursors and reads later appends', () => {
+  const store = new OrchestratorStore(':memory:');
+  try {
+    for (const id of ['PAGE-A', 'PAGE-B']) store.createTask({ id, title: id, repository: 'owner/repo', branch: 'feat/' + id, baseSha: 'abc', requirementHash: 'req', testCaseHash: 'tc', approvedBy: 'tester' });
+    for (let index = 0; index < 205; index++) store.event('PAGE-A', 'PAGE_MARKER', { index });
+    const collected = [];
+    let after = null;
+    for (;;) {
+      const page = store.eventPage('PAGE-A', { after, limit: 37 });
+      assert.ok(page.events.length <= 37);
+      collected.push(...page.events);
+      after = page.nextCursor;
+      if (!page.hasMore) break;
+    }
+    assert.deepEqual(collected.map(event => event.id), store.events('PAGE-A').map(event => event.id));
+    assert.equal(new Set(collected.map(event => event.id)).size, collected.length);
+    assert.throws(() => store.eventPage('PAGE-B', { after }), /EVENT_CURSOR_INVALID/);
+    assert.throws(() => store.eventPage('PAGE-A', { limit: 101 }), /EVENT_PAGE_LIMIT_INVALID/);
+    assert.deepEqual(store.eventPage('PAGE-A', { after }).events, []);
+    store.event('PAGE-A', 'AFTER_RECONNECT', {});
+    const resumed = store.eventPage('PAGE-A', { after });
+    assert.equal(resumed.events.length, 1);
+    assert.equal(resumed.events[0].type, 'AFTER_RECONNECT');
+  } finally { store.close(); }
+});

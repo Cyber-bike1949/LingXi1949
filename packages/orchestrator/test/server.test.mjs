@@ -45,3 +45,25 @@ test('protects task creation and execution behind a bearer token and explicit ap
   assert.equal(runCalls, 1);
   await new Promise(resolve => server.close(resolve)); store.close();
 });
+
+test('serves bounded event pages behind authentication and sanitizes event data', async () => {
+  const store = new OrchestratorStore(':memory:');
+  store.createTask({ id: 'PAGE-API', title: 'Pages', repository: 'owner/repo', branch: 'feat/page-api', baseSha: 'abc', requirementHash: 'req', testCaseHash: 'tc' });
+  store.event('PAGE-API', 'DIAGNOSTIC', { stdout: 'PRIVATE_OUTPUT', reason: 'VISIBLE_REASON' });
+  const token = 'event-page-test-token-with-thirty-two-characters';
+  const server = await serve(store, { port: 0, authToken: token });
+  try {
+    const root = 'http://127.0.0.1:' + server.address().port + '/tasks/PAGE-API/events';
+    assert.equal((await fetch(root)).status, 401);
+    const headers = { authorization: 'Bearer ' + token };
+    const first = await fetch(root + '?limit=1', { headers }).then(r => r.json());
+    assert.equal(first.events.length, 1);
+    assert.equal(first.hasMore, true);
+    assert.equal(first.events[0].id, first.nextCursor);
+    const next = await fetch(root + '?after=' + encodeURIComponent(first.nextCursor), { headers }).then(r => r.json());
+    assert.equal(next.events.at(-1).data.reason, 'VISIBLE_REASON');
+    assert.equal(JSON.stringify(next).includes('PRIVATE_OUTPUT'), false);
+    assert.equal((await fetch(root + '?limit=101', { headers })).status, 400);
+    assert.equal((await fetch(root + '?after=missing', { headers })).status, 400);
+  } finally { await new Promise(resolve => server.close(resolve)); store.close(); }
+});

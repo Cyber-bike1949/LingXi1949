@@ -44,7 +44,7 @@ function publicEventData(value) {
 }
 
 function publicEvents(events) {
-  return events.map(event => ({ type: event.type, createdAt: event.createdAt, data: publicEventData(event.data) }));
+  return events.map(event => ({ id: event.id, type: event.type, createdAt: event.createdAt, data: publicEventData(event.data) }));
 }
 
 function matchesToken(request, expected) {
@@ -107,6 +107,14 @@ export function serve(store, portOrOptions = 43194) {
       if (!runTask) return json(response, 503, { error: 'TASK_RUNNER_NOT_CONFIGURED' });
       try { return json(response, 202, await runTask(decodeURIComponent(runMatch[1]))); }
       catch (error) { return json(response, 409, { error: error.message }); }
+    }
+    const eventsMatch = /^\/tasks\/([^/]+)\/events$/.exec(url.pathname);
+    if (request.method === 'GET' && eventsMatch) {
+      try {
+        const id = decodeURIComponent(eventsMatch[1]);
+        const page = store.eventPage(id, { after: url.searchParams.get('after'), limit: Number(url.searchParams.get('limit') ?? 100) });
+        return json(response, 200, { ...page, events: publicEvents(page.events) });
+      } catch (error) { return json(response, 400, { error: error.message }); }
     }
     const match = /^\/tasks\/([^/]+)$/.exec(url.pathname);
     if (request.method === 'GET' && match) {
