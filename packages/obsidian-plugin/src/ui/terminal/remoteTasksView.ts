@@ -182,10 +182,17 @@ export class RemoteTasksView extends ItemView {
           const hash = text(value(documents, hashKey));
           if (!path || !hash) continue;
           const button = section.createEl('button', { text: label });
+          const feedback = section.createEl('p', { attr: { role: 'status' } });
           button.addEventListener('click', () => {
+            feedback.setText('正在读取并验证审批文档…');
             button.disabled = true;
             void this.previewApprovedDocument(text(value(documents, 'deviceId')), path, hash)
-              .catch(error => new Notice(error instanceof Error ? error.message : String(error)))
+              .then(() => { feedback.setText('审批哈希验证通过，已打开只读预览。'); })
+              .catch(error => {
+                const message = error instanceof Error ? error.message : String(error);
+                feedback.setText(`文档预览失败：${message}`);
+                new Notice(message);
+              })
               .finally(() => { button.disabled = false; });
           });
         }
