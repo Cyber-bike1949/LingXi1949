@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTaskSnapshot, snapshotDirectoryCommand, snapshotFinalizeCommand } from '../src/taskSnapshot.mjs';
+import { buildTaskSnapshot, buildTaskEventPages, snapshotDirectoryCommand, snapshotFinalizeCommand } from '../src/taskSnapshot.mjs';
 
 test('projects task progress and test report links without copying raw agent output', () => {
   const store = {
@@ -76,4 +76,33 @@ test('projects approved remote document references without document bodies', () 
   assert.equal(docs.testCasesHash,'b'.repeat(64));
   assert.equal(docs.approvedAt,'2026-11-30T00:00:00Z');
   assert.equal(Object.hasOwn(docs,'content'),false);
+});
+
+test('exports complete bounded event pages with the mirror privacy projection', () => {
+  const task = { id: 'HISTORY', repository: 'owner/demo' };
+  const events = Array.from({ length: 237 }, (_, index) => ({
+    id: 'event-' + index, type: 'DIAGNOSTIC', createdAt: new Date(index * 1000).toISOString(),
+    data: { kind: 'test', level: 'INFO', component: 'runner', reason: 'token=SYNTHETIC_HISTORY_SECRET', stdout: 'PRIVATE_HISTORY_OUTPUT' },
+  }));
+  const store = {
+    get: () => task, documentRefs: () => null, events: () => events,
+    nodes: () => [], workflows: () => [], artifacts: () => [],
+  };
+  const pages = buildTaskEventPages(store, task.id);
+  assert.deepEqual(pages.map(page => JSON.parse(page.content).events.length), [100, 100, 37]);
+  const exported = pages.flatMap(page => JSON.parse(page.content).events);
+  assert.deepEqual(exported.map(event => event.id), events.map(event => event.id));
+  assert.equal(new Set(exported.map(event => event.id)).size, 237);
+  assert.equal(exported[0].data.component, 'runner');
+  assert.equal(JSON.stringify(pages).includes('SYNTHETIC_HISTORY_SECRET'), false);
+  assert.equal(JSON.stringify(pages).includes('PRIVATE_HISTORY_OUTPUT'), false);
+  for (const page of pages) {
+    const parsed = JSON.parse(page.content);
+    assert.equal(parsed.taskId, task.id);
+    assert.equal(page.firstEventId, parsed.events[0].id);
+    assert.equal(page.lastEventId, parsed.events.at(-1).id);
+    assert.ok(Buffer.byteLength(page.content) <= 512 * 1024);
+  }
+  const empty = buildTaskEventPages({ ...store, events: () => [] }, task.id);
+  assert.deepEqual(empty, []);
 });

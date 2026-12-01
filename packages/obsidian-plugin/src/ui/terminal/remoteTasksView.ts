@@ -183,7 +183,8 @@ export class RemoteTasksView extends ItemView {
           if (!path || !hash) continue;
           const button = section.createEl('button', { text: label });
           const feedback = section.createEl('p', { attr: { role: 'status' } });
-          button.addEventListener('click', () => {
+          button.addEventListener('click', event => {
+            event.stopPropagation();
             feedback.setText('正在读取并验证审批文档…');
             button.disabled = true;
             void this.previewApprovedDocument(text(value(documents, 'deviceId')), path, hash)
@@ -307,6 +308,59 @@ export class RemoteTasksView extends ItemView {
         filter.addEventListener('change', () => { visibleCount = 50; renderEvents(); });
         search.addEventListener('input', () => { visibleCount = 50; renderEvents(); });
         renderEvents();
+        const pageRefs = value(task, 'eventPages');
+        if (Array.isArray(pageRefs) && pageRefs.length) {
+          const remaining = [...pageRefs].reverse();
+          const load = history.createEl('button', { text: '读取更早历史事件' });
+          const feedback = history.createEl('p', { attr: { role: 'status' } });
+          const selectedDevice = this.deviceId;
+          load.addEventListener('click', () => {
+            if (load.disabled) return;
+            load.disabled = true;
+            feedback.setText('正在读取历史事件…');
+            void (async () => {
+              const reference = remaining[0];
+              const path = text(value(reference, 'path'));
+              const expectedHash = text(value(reference, 'hash'));
+              if (!path || !/^[a-f0-9]{64}$/.test(expectedHash)) throw new Error('历史事件索引无效。');
+              const connections = this.plugin.getDeviceConnectionManager();
+              await connections.connect(selectedDevice);
+              const result = await connections.createTransferPuller(selectedDevice, path).run();
+              if (!result.success) throw new Error(result.message);
+              if (result.files.length !== 1 || result.files[0].data.length > 512 * 1024) throw new Error('历史事件文件大小或格式无效。');
+              const bytes = Uint8Array.from(result.files[0].data);
+              const digest = await crypto.subtle.digest('SHA-256', bytes.buffer);
+              const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+              if (hash !== expectedHash) throw new Error('历史事件文件哈希不匹配。');
+              const page: unknown = JSON.parse(new TextDecoder().decode(bytes));
+              if (!isRecord(page) || page.source !== 'lingxi-orchestrator-events' || page.taskId !== id || !Array.isArray(page.events) || page.events.length > 100) throw new Error('历史事件任务或格式不匹配。');
+              if (this.deviceId !== selectedDevice || !container.isConnected) return;
+              const merged = new Map<string, unknown>();
+              for (const event of [...page.events, ...events]) {
+                const eventId = text(value(event, 'id'));
+                if (!eventId) throw new Error('历史事件缺少事件 ID。');
+                merged.set(eventId, event);
+              }
+              events.splice(0, events.length, ...merged.values());
+              for (const [select, key] of [[stageFilter, 'kind'], [levelFilter, 'level'], [componentFilter, 'component']] as const) {
+                const known = new Set(Array.from(select.options, option => option.value));
+                for (const event of events) {
+                  const item = text(value(value(event, 'data'), key));
+                  if (item && !known.has(item)) {
+                    select.createEl('option', { text: item, attr: { value: item } });
+                    known.add(item);
+                  }
+                }
+              }
+              remaining.shift();
+              visibleCount = 50;
+              renderEvents();
+              feedback.setText('已读取历史事件，当前共 ' + events.length + ' 条。');
+              if (!remaining.length) load.setText('历史事件已全部读取');
+            })().catch(error => { feedback.setText(error instanceof Error ? error.message : String(error)); })
+              .finally(() => { load.disabled = !remaining.length; });
+          });
+        }
       }
     }
     if (!tasks.length) container.createEl('p', { text: '暂无研发任务。' });

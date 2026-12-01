@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, win32 } from 'node:path';
@@ -19,7 +20,7 @@ function redactSnapshot(value) {
 
 const safeNodeData = new Set(['deliverySha', 'sha', 'clean', 'exitCode', 'target', 'version', 'passed', 'timedOut', 'missing', 'failed', 'pending', 'selected']);
 
-function projectTask(store, task) {
+function projectTask(store, task, eventLimit = 100) {
   const events = store.events(task.id);
   const refs = store.documentRefs(task.id);
   const fullTask = refs ? store.get(task.id) : null;
@@ -68,8 +69,8 @@ function projectTask(store, task) {
     testReport: { url: reportUrl, results: testResults },
     release: released ? { tag: released.tag ?? null, url: released.releaseUrl ?? null, sha: released.sha ?? null } : null,
     eventCount: events.length,
-    eventsTruncated: events.length > 100,
-    events: events.slice(-100).map(event => {
+    eventsTruncated: events.length > eventLimit,
+    events: events.slice(-eventLimit).map(event => {
       const data = Object.fromEntries(Object.entries(event.data ?? {}).filter(([key]) => ['level', 'component', 'kind', 'state', 'reason', 'role', 'source', 'sha', 'workflow', 'version', 'tag', 'releaseUrl', 'exitCode', 'errorCode', 'traceId', 'executionId'].includes(key)));
       if (typeof data.reason === 'string') data.reason = redactSnapshot(data.reason).slice(0, 200);
       const durationMs = eventDurations.get(event.id);
@@ -82,6 +83,20 @@ function projectTask(store, task) {
 export function buildTaskSnapshot(store, repository) {
   const tasks = store.list().filter(task => task.repository === repository).slice(0, 30).map(task => projectTask(store, task));
   return redactSnapshot({ schemaVersion: 1, source: 'lingxi-orchestrator', repository, updatedAt: new Date().toISOString(), tasks });
+}
+
+export function buildTaskEventPages(store, taskId) {
+  const task = store.get(taskId);
+  const projected = redactSnapshot(projectTask(store, task, Number.MAX_SAFE_INTEGER));
+  const pages = [];
+  for (let offset = 0; offset < projected.events.length; offset += 100) {
+    const events = projected.events.slice(offset, offset + 100);
+    const page = { schemaVersion: 1, source: 'lingxi-orchestrator-events', taskId, events };
+    const content = JSON.stringify(page) + '\n';
+    if (Buffer.byteLength(content, 'utf8') > 512 * 1024) throw new Error('TASK_EVENT_PAGE_SIZE_LIMIT');
+    pages.push({ index: pages.length, firstEventId: events[0].id, lastEventId: events.at(-1).id, content });
+  }
+  return pages;
 }
 
 export function snapshotDirectoryCommand({ remotePath, shellKind = 'posix' }) {
@@ -114,6 +129,24 @@ export function snapshotFinalizeCommand({ remotePath, remoteFinalPath, shellKind
 export async function publishTaskSnapshot({ store, repository, remote, remotePath, remoteFinalPath }) {
   if (!remotePath) return { skipped: true, reason: 'TASK_MIRROR_PATH_NOT_CONFIGURED' };
   const snapshot = buildTaskSnapshot(store, repository);
+  const pathApi = remote.shellKind === 'cmd' ? win32 : posix;
+  for (const task of snapshot.tasks) {
+    task.eventPages = [];
+    for (const page of buildTaskEventPages(store, task.id)) {
+      const hash = createHash('sha256').update(page.content).digest('hex');
+      const taskKey = createHash('sha256').update(task.id).digest('hex');
+      const filename = taskKey + '-' + page.index + '-' + hash + '.json';
+      const stagePath = pathApi.join(pathApi.dirname(remotePath), 'events', filename);
+      const finalPath = pathApi.join(pathApi.dirname(remoteFinalPath), 'events', filename);
+      await publishMirrorFile({ snapshot: JSON.parse(page.content), remote, remotePath: stagePath, remoteFinalPath: finalPath });
+      task.eventPages.push({ path: finalPath, hash, firstEventId: page.firstEventId, lastEventId: page.lastEventId });
+    }
+  }
+  return publishMirrorFile({ snapshot, remote, remotePath, remoteFinalPath });
+}
+
+async function publishMirrorFile({ snapshot, remote, remotePath, remoteFinalPath }) {
+  if (!remotePath) return { skipped: true, reason: 'TASK_MIRROR_PATH_NOT_CONFIGURED' };
   const content = `${JSON.stringify(snapshot)}\n`;
   if (Buffer.byteLength(content, 'utf8') > 512 * 1024) throw new Error('TASK_MIRROR_SIZE_LIMIT');
   const pathApi = remote.shellKind === 'cmd' ? win32 : posix;
@@ -133,5 +166,5 @@ export async function publishTaskSnapshot({ store, repository, remote, remotePat
   } finally {
     rmSync(tempDirectory, { recursive: true, force: true });
   }
-  return { remotePath: remoteFinalPath, taskCount: snapshot.tasks.length, updatedAt: snapshot.updatedAt };
+  return { remotePath: remoteFinalPath, taskCount: snapshot.tasks?.length ?? 0, updatedAt: snapshot.updatedAt };
 }

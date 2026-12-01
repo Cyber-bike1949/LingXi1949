@@ -247,6 +247,12 @@ try {
         eventsTruncated: false,
       }],
     };
+    const historyPath = join(work, 'history-page.json');
+    const historyContent = JSON.stringify({ source: 'lingxi-orchestrator-events', taskId: 'RND-UI-001', events: [
+      { id: 'HISTORICAL-EVENT', type: 'HISTORY', createdAt: '2020-01-01T00:00:00Z', data: { kind: 'historical-stage', level: 'DEBUG', component: 'archive', reason: 'HISTORICAL_SEARCH_MARKER' } },
+    ] }) + '\n';
+    await writeFile(historyPath, historyContent);
+    snapshot.tasks[0].eventPages = [{ path: historyPath, hash: createHash('sha256').update(historyContent).digest('hex') }];
     const fixturePath = join(work, 'orchestrator-status', 'tasks.json');
     await mkdir(dirname(fixturePath), { recursive: true });
     await writeFile(fixturePath, JSON.stringify(snapshot));
@@ -331,6 +337,21 @@ try {
     if (await history.locator('.termesh-task-event').count() !== 1) throw new Error('Component filter lost event');
     await history.getByLabel('事件级别').selectOption('');
     await history.getByLabel('事件组件').selectOption('');
+    await writeFile(historyPath, historyContent + ' ');
+    await history.getByRole('button', { name: '读取更早历史事件' }).click();
+    await history.getByText('历史事件文件哈希不匹配。', { exact: true }).waitFor();
+    await history.getByLabel('搜索事件').fill('HISTORICAL_SEARCH_MARKER');
+    if (await history.locator('.termesh-task-event').count() !== 0) throw new Error('Rejected history page was merged');
+    await history.getByLabel('搜索事件').fill('');
+    await writeFile(historyPath, historyContent);
+    await history.getByRole('button', { name: '读取更早历史事件' }).click();
+    await history.getByText('已读取历史事件，当前共 2001 条。', { exact: true }).waitFor();
+    await history.getByLabel('事件阶段').selectOption('historical-stage');
+    if (await history.locator('.termesh-task-event').count() !== 1) throw new Error('Historical stage missing after load');
+    await history.getByLabel('搜索事件').fill('HISTORICAL_SEARCH_MARKER');
+    if (await history.locator('.termesh-task-event').count() !== 1) throw new Error('Historical search lost event');
+    await history.getByLabel('事件阶段').selectOption('');
+    await history.getByLabel('搜索事件').fill('');
     report.taskEventCoverage = ['pagination', 'error-filter', 'event-id', 'search', 'empty-results'];
     const secondTask = structuredClone(snapshot.tasks[0]);
     secondTask.id = 'RND-UI-002';
