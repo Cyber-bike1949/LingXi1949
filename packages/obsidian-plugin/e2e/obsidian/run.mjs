@@ -472,6 +472,11 @@ try {
     await tasksView.locator('input[type="text"]').fill(fixturePath);
     await tasksView.getByRole('button', { name: '刷新任务' }).click();
     await task.waitFor();
+    await page.evaluate(({ id, nodeId }) => window.app.plugins.plugins[id].getDeviceConnectionManager().disconnect(nodeId), { id: manifest.id, nodeId });
+    snapshot.tasks[0].title = 'RECONNECTED_TASK_MIRROR_MARKER';
+    await writeFile(fixturePath, JSON.stringify(snapshot));
+    await page.evaluate(async ({ id, nodeId }) => { await window.app.plugins.plugins[id].getDeviceConnectionManager().connect(nodeId); }, { id: manifest.id, nodeId });
+    await tasksView.locator('summary').filter({ hasText: 'RECONNECTED_TASK_MIRROR_MARKER' }).waitFor();
     // Keep the rendered snapshot visible while ensuring screenshots contain no absolute paths.
     await tasksView.locator('input[type="text"]').fill('');
     await tasksView.locator('input[type="text"]').blur();

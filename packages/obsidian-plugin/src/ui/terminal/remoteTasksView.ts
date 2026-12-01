@@ -14,6 +14,7 @@ export class RemoteTasksView extends ItemView {
   private snapshotPath = '';
   private source: 'orchestrator' | 'mcp' = 'orchestrator';
   private busy = false;
+  private stopConnectionWatch: (() => void) | null = null;
   private lastOrchestratorSnapshot: Record<string, unknown> | null = null;
   private lastSyncAt = '';
   private lastSnapshotSource = '';
@@ -41,6 +42,10 @@ export class RemoteTasksView extends ItemView {
       for (const device of devices) dropdown.addOption(device.nodeId, device.name);
       dropdown.setValue(this.deviceId).onChange(value => {
         this.deviceId = value;
+        previousConnection = connections.status(value).state;
+        this.lastSnapshotSource = '';
+        this.lastOrchestratorSnapshot = null;
+        this.lastSyncAt = '';
         this.snapshotPath = this.plugin.settings.orchestratorStatusPaths?.[value] ?? '';
         pathInput.setValue(this.snapshotPath);
       });
@@ -63,12 +68,21 @@ export class RemoteTasksView extends ItemView {
       });
     });
     const results = this.contentEl.createDiv();
+    let previousConnection = connections.status(this.deviceId).state;
+    this.stopConnectionWatch?.();
+    const subscription = connections.onDidChange(() => {
+      const state = connections.status(this.deviceId).state;
+      const reconnected = state === 'connected' && previousConnection !== 'connected';
+      previousConnection = state;
+      if (reconnected && this.snapshotPath && results.isConnected && !this.busy) void this.refresh(results, true);
+    });
+    this.stopConnectionWatch = () => { subscription.dispose(); };
     new Setting(this.contentEl).addButton(button => button.setButtonText('刷新任务').onClick(() => { void this.refresh(results); }));
     this.contentEl.createEl('p', { text: '此视图只读。服务断开或镜像时间过旧时，页面会保留时间戳供你判断，不会把旧状态当作实时成功。' });
     return Promise.resolve();
   }
 
-  private async refresh(container: HTMLElement): Promise<void> {
+  private async refresh(container: HTMLElement, recoverHistory = false): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     const requestedSource = `${this.deviceId}\n${this.snapshotPath}\n${this.source}`;
@@ -88,6 +102,37 @@ export class RemoteTasksView extends ItemView {
       if (this.source === 'orchestrator' && !isOrchestrator) throw new Error('该文件不是 LingXi 编排器任务镜像。');
       if (this.source === 'mcp' && isOrchestrator) throw new Error('请选择“研发编排任务”数据类型以查看此镜像。');
       if (this.source === 'orchestrator' && isRecord(raw)) {
+        if (recoverHistory && this.lastSnapshotSource === requestedSource && this.lastOrchestratorSnapshot && Array.isArray(raw.tasks)) {
+          const previousTasks: unknown[] = Array.isArray(this.lastOrchestratorSnapshot.tasks) ? this.lastOrchestratorSnapshot.tasks as unknown[] : [];
+          for (const task of raw.tasks as unknown[]) {
+            if (!isRecord(task) || !Array.isArray(task.events)) continue;
+            const previous = previousTasks.find(item => isRecord(item) && item.id === task.id);
+            if (!isRecord(previous) || !Array.isArray(previous.events)) continue;
+            const prior: unknown[] = previous.events as unknown[];
+            const latest: unknown[] = task.events as unknown[];
+            const last = prior.at(-1);
+            const cursor = isRecord(last) && typeof last.id === 'string' ? last.id : '';
+            const taskId = typeof task.id === 'string' ? task.id : '';
+            const recovered: unknown[] = [];
+            if (cursor && !latest.some(event => isRecord(event) && event.id === cursor)) {
+              if (!taskId || !Array.isArray(task.eventPages) || !task.eventPages.length) throw new Error('断线期间事件缺口尚未补齐。');
+              for (const reference of [...task.eventPages as unknown[]].reverse()) {
+                if (!isRecord(reference) || typeof reference.path !== 'string' || typeof reference.hash !== 'string') throw new Error('历史事件索引无效。');
+                const page = await this.readHistoricalEvents(requestedDevice, reference.path, reference.hash, taskId);
+                recovered.unshift(...page);
+                if (page.some(event => isRecord(event) && event.id === cursor)) break;
+              }
+              if (!recovered.some(event => isRecord(event) && event.id === cursor)) throw new Error('断线期间事件缺口尚未补齐。');
+            }
+            const merged = new Map<string, unknown>();
+            for (const event of [...prior, ...recovered, ...latest]) {
+              if (!isRecord(event) || typeof event.id !== 'string') throw new Error('事件记录缺少事件 ID。');
+              merged.set(event.id, event);
+            }
+            task.events = [...merged.values()];
+          }
+        }
+        if (`${this.deviceId}\n${this.snapshotPath}\n${this.source}` !== requestedSource || !container.isConnected) return;
         this.lastSnapshotSource = requestedSource;
         this.lastOrchestratorSnapshot = raw;
         this.lastSyncAt = new Date().toISOString();
@@ -118,6 +163,21 @@ export class RemoteTasksView extends ItemView {
       } else container.createEl('p', { text: message });
     }
     finally { this.busy = false; }
+  }
+
+  private async readHistoricalEvents(deviceId: string, path: string, expectedHash: string, taskId: string): Promise<unknown[]> {
+    if (!/^[a-f0-9]{64}$/.test(expectedHash)) throw new Error('历史事件索引无效。');
+    const connections = this.plugin.getDeviceConnectionManager();
+    const result = await connections.createTransferPuller(deviceId, path).run();
+    if (!result.success) throw new Error(result.message);
+    if (result.files.length !== 1 || result.files[0].data.length > 512 * 1024) throw new Error('历史事件文件大小或格式无效。');
+    const bytes = Uint8Array.from(result.files[0].data);
+    const digest = await crypto.subtle.digest('SHA-256', bytes.buffer);
+    const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    if (hash !== expectedHash) throw new Error('历史事件文件哈希不匹配。');
+    const page: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (!isRecord(page) || page.source !== 'lingxi-orchestrator-events' || page.taskId !== taskId || !Array.isArray(page.events) || page.events.length > 100) throw new Error('历史事件任务或格式不匹配。');
+    return page.events as unknown[];
   }
 
   private async previewApprovedDocument(deviceId: string, path: string, expectedHash: string): Promise<void> {
@@ -332,18 +392,10 @@ export class RemoteTasksView extends ItemView {
               if (!path || !/^[a-f0-9]{64}$/.test(expectedHash)) throw new Error('历史事件索引无效。');
               const connections = this.plugin.getDeviceConnectionManager();
               await connections.connect(selectedDevice);
-              const result = await connections.createTransferPuller(selectedDevice, path).run();
-              if (!result.success) throw new Error(result.message);
-              if (result.files.length !== 1 || result.files[0].data.length > 512 * 1024) throw new Error('历史事件文件大小或格式无效。');
-              const bytes = Uint8Array.from(result.files[0].data);
-              const digest = await crypto.subtle.digest('SHA-256', bytes.buffer);
-              const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-              if (hash !== expectedHash) throw new Error('历史事件文件哈希不匹配。');
-              const page: unknown = JSON.parse(new TextDecoder().decode(bytes));
-              if (!isRecord(page) || page.source !== 'lingxi-orchestrator-events' || page.taskId !== id || !Array.isArray(page.events) || page.events.length > 100) throw new Error('历史事件任务或格式不匹配。');
+              const pageEvents = await this.readHistoricalEvents(selectedDevice, path, expectedHash, id);
               if (this.deviceId !== selectedDevice || !container.isConnected) return;
               const merged = new Map<string, unknown>();
-              for (const event of [...page.events as unknown[], ...events]) {
+              for (const event of [...pageEvents, ...events]) {
                 const eventId = text(value(event, 'id'));
                 if (!eventId) throw new Error('历史事件缺少事件 ID。');
                 merged.set(eventId, event);
@@ -374,6 +426,8 @@ export class RemoteTasksView extends ItemView {
   }
 
   onClose(): Promise<void> {
+    this.stopConnectionWatch?.();
+    this.stopConnectionWatch = null;
     this.contentEl.empty();
     return Promise.resolve();
   }
