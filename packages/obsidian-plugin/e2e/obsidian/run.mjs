@@ -270,7 +270,12 @@ try {
     await documents.getByText('用例 SHA256：' + 'd'.repeat(64), { exact: true }).waitFor();
     await documents.getByRole('button', { name: '查看需求文档' }).click();
     const preview = page.locator('.modal').filter({ hasText: '已审批文档（只读）' });
-    await preview.getByText(approvedText, { exact: true }).waitFor();
+    await Promise.race([
+      preview.getByText(approvedText, { exact: true }).waitFor(),
+      page.locator('.notice').filter({ hasText: /文档|SHA|digest|subtle|transfer|path|匹配|变化|读取|undefined/i }).first().waitFor().then(async () => {
+        throw new Error('Approved preview rejected: ' + await page.locator('.notice').allTextContents());
+      }),
+    ]);
     await preview.locator('.modal-close-button').click();
     await preview.waitFor({ state: 'hidden' });
     await writeFile(approvedPath, 'CHANGED_UI_PREVIEW_MARKER');
