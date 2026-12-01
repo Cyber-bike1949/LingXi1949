@@ -126,6 +126,24 @@ export function snapshotFinalizeCommand({ remotePath, remoteFinalPath, shellKind
   return `mkdir -p ${quote(pathApi.dirname(target))} && cp ${quote(source)} ${quote(`${target}.tmp`)} && mv -f ${quote(`${target}.tmp`)} ${quote(target)} && rm ${quote(source)} && (rmdir ${quote(pathApi.dirname(source))} 2>/dev/null || true)`;
 }
 
+export function snapshotCleanupCommand({ remoteFinalPath, retainedPaths, shellKind = 'posix' }) {
+  const pathApi = shellKind === 'cmd' ? win32 : posix;
+  if (!pathApi.isAbsolute(remoteFinalPath)) throw new Error('TASK_MIRROR_FINAL_PATH_MUST_BE_ABSOLUTE');
+  const directory = pathApi.join(pathApi.dirname(remoteFinalPath), 'events');
+  const keep = retainedPaths.map(path => {
+    if (pathApi.dirname(path) !== directory) throw new Error('TASK_EVENT_PAGE_DIRECTORY_MISMATCH');
+    return pathApi.basename(path);
+  });
+  const script = "const fs=require('node:fs'),p=require('node:path');const dir=" + JSON.stringify(directory) +
+    ";const keep=new Set(" + JSON.stringify(keep) + ");const owners=new Set([...keep].map(name=>name.slice(0,64)));if(fs.existsSync(dir)&&!fs.lstatSync(dir).isSymbolicLink())for(const name of fs.readdirSync(dir)){" +
+    "if(!/^[a-f0-9]{64}-[0-9]+-[a-f0-9]{64}\\.json$/.test(name)||keep.has(name)||!owners.has(name.slice(0,64)))continue;" +
+    "const file=p.join(dir,name),stat=fs.lstatSync(file);if(stat.isFile()&&Date.now()-stat.mtimeMs>86400000)fs.unlinkSync(file);}";
+  const encoded = Buffer.from(script).toString('base64');
+  const code = "eval(Buffer.from('" + encoded + "','base64').toString())";
+  if (shellKind === 'cmd') return powershellCommand("& node -e " + powershellLiteral(code) + "; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }");
+  return "node -e '" + code.replaceAll("'", "'\\''") + "'";
+}
+
 export async function publishTaskSnapshot({ store, repository, remote, remotePath, remoteFinalPath }) {
   if (!remotePath) return { skipped: true, reason: 'TASK_MIRROR_PATH_NOT_CONFIGURED' };
   const snapshot = buildTaskSnapshot(store, repository);
@@ -142,7 +160,15 @@ export async function publishTaskSnapshot({ store, repository, remote, remotePat
       task.eventPages.push({ path: finalPath, hash, firstEventId: page.firstEventId, lastEventId: page.lastEventId });
     }
   }
-  return publishMirrorFile({ snapshot, remote, remotePath, remoteFinalPath });
+  const published = await publishMirrorFile({ snapshot, remote, remotePath, remoteFinalPath });
+  const retainedPaths = snapshot.tasks.flatMap(task => task.eventPages.map(page => page.path));
+  const cleanup = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home,
+    command: snapshotCleanupCommand({ remoteFinalPath, retainedPaths, shellKind: remote.shellKind }), timeoutMs: 30000 });
+  const envelope = decodeLingxiResult(cleanup.stdout);
+  if (cleanup.exitCode !== 0 || envelope.status !== 'SUCCESS' || envelope.exitCode !== 0) {
+    for (const task of snapshot.tasks) store.event(task.id, 'TASK_EVENT_CLEANUP_FAILED', { reason: 'History page retention cleanup failed' });
+  }
+  return published;
 }
 
 async function publishMirrorFile({ snapshot, remote, remotePath, remoteFinalPath }) {

@@ -1,6 +1,10 @@
+import { mkdtempSync, mkdirSync, writeFileSync, utimesSync, existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTaskSnapshot, buildTaskEventPages, snapshotDirectoryCommand, snapshotFinalizeCommand } from '../src/taskSnapshot.mjs';
+import { buildTaskSnapshot, buildTaskEventPages, snapshotCleanupCommand, snapshotDirectoryCommand, snapshotFinalizeCommand } from '../src/taskSnapshot.mjs';
 
 test('projects task progress and test report links without copying raw agent output', () => {
   const store = {
@@ -105,4 +109,25 @@ test('exports complete bounded event pages with the mirror privacy projection', 
   }
   const empty = buildTaskEventPages({ ...store, events: () => [] }, task.id);
   assert.deepEqual(empty, []);
+});
+
+test('cleans only expired unreferenced pages for currently published task owners', () => {
+  const root = mkdtempSync(join(tmpdir(), 'lingxi-history-cleanup-'));
+  try {
+    const directory = join(root, 'events'); mkdirSync(directory);
+    const name = (owner, index) => owner.repeat(64) + '-' + index + '-' + 'c'.repeat(64) + '.json';
+    const keep = join(directory, name('a', 0));
+    const old = join(directory, name('a', 1));
+    const recent = join(directory, name('a', 2));
+    const other = join(directory, name('b', 0));
+    const unrelated = join(directory, 'user-notes.json');
+    for (const file of [keep, old, recent, other, unrelated]) writeFileSync(file, '{}');
+    const expired = new Date(Date.now() - 3 * 86400000);
+    for (const file of [keep, old, other, unrelated]) utimesSync(file, expired, expired);
+    const command = snapshotCleanupCommand({ remoteFinalPath: join(root, 'tasks.json'), retainedPaths: [keep], shellKind: process.platform === 'win32' ? 'cmd' : 'posix' });
+    if (process.platform === 'win32') execFileSync('powershell.exe', ['-NoProfile', '-EncodedCommand', command.match(/EncodedCommand (.+)$/)[1]]);
+    else execFileSync('/bin/sh', ['-c', command]);
+    assert.equal(existsSync(old), false);
+    for (const file of [keep, recent, other, unrelated]) assert.equal(existsSync(file), true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
