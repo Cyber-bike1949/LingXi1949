@@ -24,7 +24,7 @@ try {
   await writeFile(join(stage, 'package.json'), JSON.stringify({ ...manifest, scripts: {}, devDependencies: manifest.devDependencies }, null, 2));
   await mkdir('release-assets', { recursive: true });
   const name = `lingxi-remote-${manifest.version}-${platform}-x64.tar.gz`;
-  const archive = resolve('release-assets', name);
+  const archive = join('release-assets', name);
   execFileSync('tar', ['-czf', archive, '-C', stage, '.']);
   const hash = createHash('sha256').update(await readFile(archive)).digest('hex');
   await writeFile(`${archive}.sha256`, `${hash}  ${name}\n`);
