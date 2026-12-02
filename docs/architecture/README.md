@@ -41,7 +41,7 @@ The existing GitHub workflows provide Monorepo CI, real Obsidian UI validation, 
 
 ## Release boundary
 
-RC artifacts and formal releases are different security domains. Formal plugin tags must be stable `x.y.z`; formal Remote tags must be stable `remote-x.y.z`. Formal release credentials belong only in protected GitHub Environments. No automation may create a formal release without a recorded user approval.
+RC artifacts and formal releases are different security domains. Formal plugin tags must be stable `x.y.z`; formal Remote tags must be stable `remote-x.y.z`.  The plugin workflow validates manifest, package metadata, versions map and changelog; the Remote workflow validates Node, Rust Agent, MCP, installer and archive version metadata. Both workflows rebuild platform artifacts from the verified tag and publish non-draft GitHub Releases. Formal release credentials belong only in protected GitHub Environments. No automation may create a formal release without a recorded user approval.
 
 ## v6 Orchestrator durability and release controls
 
