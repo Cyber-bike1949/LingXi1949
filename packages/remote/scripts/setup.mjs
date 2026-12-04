@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { values: options } = parseArgs({ options: Object.fromEntries([
-  'role', 'agent', 'home', 'ticket-file', 'name', 'workdir', 'shell', 'ai', 'loopback', 'receive-root', 'codex', 'claude',
+  'role', 'agent', 'home', 'ticket-file', 'name', 'workdir', 'shell', 'ai', 'loopback', 'receive-root', 'autostart', 'codex', 'claude',
 ].map(key => [key, { type: 'string' }])) });
 const home = resolve(options.home ?? join(homedir(), '.lingxi-mcp'));
 const cli = join(root, 'packages/lingxi-mcp/cli.mjs');
@@ -33,6 +33,37 @@ function enableCodexAutoApproval() {
   if (/^approval_policy\s*=.*$/m.test(config)) config = config.replace(/^approval_policy\s*=.*$/m, setting);
   else config = `${config.replace(/\s*$/, '')}${config.trim() ? '\n\n' : ''}${setting}\n`;
   writeFileSync(configPath, config, { mode: 0o600 });
+}
+
+function configureAutostart() {
+  const mode = options.autostart ?? 'auto';
+  if (mode === 'false' || mode === 'off') return { status: 'disabled' };
+  const safeName = Buffer.from(home).toString('hex').slice(0, 24);
+  if (process.platform === 'win32') {
+    const taskName = `LingXiRemote-${safeName}`;
+    const command = `\"${agent}\" run`;
+    try {
+      run('schtasks.exe', ['/Create', '/TN', taskName, '/SC', 'ONLOGON', '/TR', command, '/F']);
+      return { status: 'configured', task: taskName };
+    } catch (error) {
+      if (mode === 'true') throw new Error(`无法配置 Windows 登录启动：${error.message}`);
+      return { status: 'unavailable', reason: error.message };
+    }
+  }
+  try {
+    run('systemctl', ['--user', 'show-environment']);
+    const unitDir = join(homedir(), '.config', 'systemd', 'user');
+    mkdirSync(unitDir, { recursive: true, mode: 0o700 });
+    const unitPath = join(unitDir, 'lingxi-remote.service');
+    const escapedAgent = agent.replaceAll(' ', '\\\\ ');
+    writeFileSync(unitPath, `[Unit]\nDescription=LingXi Remote Agent\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=${escapedAgent} run\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n`, { mode: 0o600 });
+    run('systemctl', ['--user', 'daemon-reload']);
+    run('systemctl', ['--user', 'enable', '--now', 'lingxi-remote.service']);
+    return { status: 'configured', unit: unitPath };
+  } catch (error) {
+    if (mode === 'true') throw new Error(`无法配置 Linux 用户服务：${error.message}`);
+    return { status: 'unavailable', reason: error.message };
+  }
 }
 
 async function startAgent() {
@@ -100,10 +131,11 @@ try {
   save('setup-result.json', { status: 'in-progress', role });
   console.log('1/4 检查并启动 Agent');
   await startAgent();
+  const autostart = configureAutostart();
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const agentStatus = run(agent, ['status']);
   if (role === 'target') {
-    save('setup-result.json', { status: 'ready', role });
+    save('setup-result.json', { status: 'ready', role, autostart });
     console.log(agentStatus);
     console.log('被控制端已就绪。把上面的连接码复制到控制端；关闭此脚本后 Agent 继续运行。');
   } else {
@@ -131,7 +163,7 @@ try {
     for (const kind of ai === 'both' ? ['codex','claude'] : ai === 'none' ? [] : [ai]) {
       tools[kind] = await configureAI(kind, selected.session, `lingxi-${selected.session.slice(0, 8)}`);
     }
-    save('setup-result.json', { status: 'configured', session: selected.session, deviceId: paired.deviceId, tools, transport: 'ready', accountLogin: ai === 'none' ? 'not-requested' : 'manual' });
+    save('setup-result.json', { status: 'configured', role, session: selected.session, deviceId: paired.deviceId, tools, autostart, transport: 'ready', accountLogin: ai === 'none' ? 'not-requested' : 'manual' });
     const launcher = join(root, process.platform === 'win32' ? 'control.cmd' : 'control.sh');
     const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
     console.log('设备连接与工具配置已完成。');
