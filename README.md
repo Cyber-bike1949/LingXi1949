@@ -6,14 +6,14 @@ LingXi 是一套本地优先的 AI 研发工具，包含三个可以独立使用
 - **LingXi Remote**：连接两台设备，让控制端通过命令或 AI 工具操作被控制端上的项目。
 - **自动化研发任务**：在控制端编排需求、开发、测试、CI、RC 和发布，并在 Obsidian 中查看进度。
 
-本 README 是总入口。只使用某一部分时，进入对应章节；要完成完整流程，按“插件 → 远程设备 → 自动化任务”的顺序操作。
+本 README 只介绍普通用户使用所需的内容。开发、构建、测试和发布说明见 [开发者指南](docs/开发者指南.md)。
 
 ## 先分清设备角色
 
 | 角色 | 作用 | 常见内容 |
 | --- | --- | --- |
-| **控制端** | 你操作的电脑，运行 Codex、编排器、浏览器或 Obsidian | Codex 登录、编排器、SQLite、GitHub API/Actions 凭据 |
-| **被控制端** | 被远程操作的电脑，存放目标项目并执行命令 | LingXi Remote Agent、项目仓库、Node.js、测试和构建环境 |
+| **控制端** | 你操作的电脑，运行 Codex、编排器、浏览器或 Obsidian | Codex 登录、编排器、GitHub API/Actions 凭据 |
+| **被控制端** | 被远程操作的电脑，存放目标项目并执行命令 | LingXi Remote Agent、项目仓库、测试和构建环境 |
 | **Obsidian 所在端** | LingXi 插件运行的电脑 | 可以与控制端相同，也可以只是查看和操作窗口 |
 
 远程操作的方向是：**控制端 → 被控制端**。项目文件不会因为建立连接而自动同步。
@@ -50,20 +50,7 @@ LingXi 是一套本地优先的 AI 研发工具，包含三个可以独立使用
 
 Codex、Claude Code 等 AI CLI 需要在本机单独安装并登录。插件只支持 Obsidian 桌面版。
 
-完整插件功能、远程目录树和更新说明：
-
-- [插件中文说明](packages/obsidian-plugin/README_ZH.md)
-- [插件英文说明](packages/obsidian-plugin/README.md)
-
-### 插件开发和打包
-
-在仓库根目录执行：
-
-```sh
-pnpm install --frozen-lockfile
-pnpm build:plugin
-pnpm test:plugin
-```
+完整插件功能、远程目录树和更新说明见[插件中文说明](packages/obsidian-plugin/README_ZH.md)。
 
 ---
 
@@ -84,12 +71,9 @@ Remote 适合这样的场景：
 5. 选择配置 Codex、Claude、两者或暂不配置。
 6. 让 AI 或手动终端执行只读检查，确认设备、工作目录和 Shell 正确。
 
-工作目录必须填写**被控制端路径**，例如 Linux 的 /home/alice/my-project 或 Windows 的 C:\\Projects\\my-project，不要填写控制端路径。
+工作目录必须填写**被控制端路径**，例如 Linux 的 /home/alice/my-project 或 Windows 的 C:\Projects\my-project，不要填写控制端路径。
 
-安装器支持 Linux x64 和 Windows x64，会准备 Node.js 与运行依赖。完整命令、升级、网络镜像和自启动说明：
-
-- [Remote 首次使用和手动控制](packages/remote/README.md)
-- [Remote 进阶配置、AI CLI 和工具参数](packages/remote/REMOTE_TASKS.md)
+安装器支持 Linux x64 和 Windows x64，会准备 Node.js 与运行依赖。完整命令、升级、网络镜像和自启动说明见 [Remote 使用说明](packages/remote/README.md)。
 
 ### 手动远程控制
 
@@ -108,6 +92,8 @@ Remote 适合这样的场景：
 在控制端启动绑定的 AI 会话，选择设备、工作目录和 Shell，然后启动 Codex 或 Claude。建议使用这样的任务要求：
 
 > 先确认当前 LingXi 远程设备和工作目录。本轮所有文件读取、修改和命令执行都必须在被控制端完成。完成后运行测试并报告退出码。
+
+需要 AI CLI、MCP 工具、任务记录或高级参数时，查看 [Remote 进阶文档](packages/remote/REMOTE_TASKS.md)。
 
 ---
 
@@ -189,11 +175,7 @@ Copy-Item .\packages\orchestrator\project.example.json "$env:USERPROFILE\.lingxi
 
 只替换仓库、设备会话、路径、测试命令、构建命令和 workflow 名称。不要提交 token、私钥或个人配置。
 
-详细字段说明：
-
-- [自动化研发第一次使用指南](docs/研发编排-新手使用指南.md)
-- [编排器 README](packages/orchestrator/README.md)
-- [项目配置 Schema](packages/orchestrator/project.schema.json)
+配置字段说明见[自动化研发第一次使用指南](docs/研发编排-新手使用指南.md)。
 
 ### 预检、启动和执行
 
@@ -203,8 +185,6 @@ Copy-Item .\packages\orchestrator\project.example.json "$env:USERPROFILE\.lingxi
 node packages/orchestrator/src/cli.mjs preflight \
   --project ~/.lingxi-orchestrator/my-project.json
 ```
-
-Windows PowerShell 把项目路径换成用户目录下的 my-project.json。
 
 预检通过后启动控制端服务：
 
@@ -232,11 +212,7 @@ node packages/orchestrator/src/cli.mjs serve \
 
 任务失败时不会自动覆盖主分支，也不会把不匹配的 CI 结果当作当前提交的证据。
 
-命令行、恢复和发布流程见：
-
-- [编排器 README：最小流程](packages/orchestrator/README.md#minimal-flow)
-- [自动化研发第一次使用指南](docs/研发编排-新手使用指南.md)
-- [自动化研发技术架构说明](docs/研发编排-技术架构说明.md)
+命令行、恢复和发布流程见[编排器 README](packages/orchestrator/README.md)。
 
 ### 在 Obsidian 查看任务
 
@@ -268,18 +244,15 @@ node packages/orchestrator/src/cli.mjs serve \
 
 只使用插件时，不需要 Remote 或自动化编排。只使用 Remote 时，不需要 Obsidian 或自动化编排。只使用自动化研发时，Remote 是被控制端会话的基础，Obsidian 只用于可选的进度查看。
 
----
-
 ## 五、遇到问题先看哪里
 
 | 问题 | 先看 |
 | --- | --- |
 | 插件安装、终端、笔记上下文 | [插件中文说明](packages/obsidian-plugin/README_ZH.md) |
-| Remote 安装、连接码、工作目录、Shell、传输 | [Remote README](packages/remote/README.md) |
+| Remote 安装、连接码、工作目录、Shell、传输 | [Remote 使用说明](packages/remote/README.md) |
 | AI CLI 接入、MCP 工具、任务记录 | [Remote 进阶文档](packages/remote/REMOTE_TASKS.md) |
 | 自动化配置、预检、任务执行 | [自动化研发第一次使用指南](docs/研发编排-新手使用指南.md) |
 | 任务状态、恢复、安全和数据边界 | [自动化研发技术架构说明](docs/研发编排-技术架构说明.md) |
-| 编排器命令行和 API | [编排器 README](packages/orchestrator/README.md) |
 
 常见判断：
 
@@ -288,32 +261,3 @@ node packages/orchestrator/src/cli.mjs serve \
 - 无法推送 Git：检查实际执行 Git 的设备上的 GitHub 凭据和仓库权限。
 - 测试或构建失败：把完整输出交给 Codex，要求它继续修复；不要跳过失败检查。
 - Obsidian 进度不更新：检查控制端服务、被控制端连接和镜像路径。
-
-## 六、开发者构建和验证
-
-Node.js 24+、pnpm 10.33.4：
-
-```sh
-pnpm install --frozen-lockfile
-pnpm build
-pnpm test
-```
-
-分别验证：
-
-```sh
-pnpm build:plugin
-pnpm test:plugin
-pnpm build:remote
-pnpm test:remote
-pnpm build:orchestrator
-pnpm test:orchestrator
-```
-
-## 相关目录
-
-- packages/obsidian-plugin：Obsidian 插件
-- packages/remote：Remote Agent、控制端 CLI、MCP 和安装器
-- packages/orchestrator：自动化研发任务编排器
-- packages/core：共享协议、身份、配对和文件操作库
-- docs：架构、上手和验证文档
