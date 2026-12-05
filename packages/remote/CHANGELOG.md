@@ -1,5 +1,9 @@
 # Remote Product Changelog
 
+## [5.0.11] - 2026-12-01
+
+- Package Windows release archives with a relative tar output path, allowing the RC and formal Windows product builds to complete.
+
 ## [5.0.10] - 2026-11-20
 
 - Show the controller Agent's connection code during first-run setup, with guidance that normal pairing still uses the target's code.

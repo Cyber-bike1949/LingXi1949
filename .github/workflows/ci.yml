@@ -91,3 +91,23 @@ jobs:
         with:
           toolchain: 1.97.1
       - run: cargo test --locked --manifest-path packages/core/crates/fs-operations/Cargo.toml
+
+  orchestrator:
+    name: R&D orchestrator (${{ matrix.os }})
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: packages/orchestrator
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10.33.4
+      - run: pnpm build
+      - run: pnpm test

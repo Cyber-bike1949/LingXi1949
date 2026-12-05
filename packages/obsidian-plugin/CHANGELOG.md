@@ -1,3 +1,8 @@
+## [5.0.13] - 2026-12-01
+
+### Fixed
+- Package Windows Remote release archives with a relative tar output path so Git Bash does not interpret the destination as a remote host.
+
 ## [5.0.12] - 2026-11-20
 
 ### Fixed

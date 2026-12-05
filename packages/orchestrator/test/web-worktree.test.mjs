@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,13 +65,15 @@ if(p.role==='developer') {
 } else if((cfg.mode==='dirty-tester'||cfg.mode==='manual-tester')) {writeFileSync(join(p.worktree,'server.mjs'),readFileSync(join(p.worktree,'server.mjs'),'utf8')+'\\n// unauthorized modification\\n');}
 else if(cfg.mode==='changed-head') {git('commit','--allow-empty','-m','unauthorized-tester-commit');}
 console.log('fixture agent completed');`);
-    write(gh, `import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';import {spawnSync} from 'node:child_process';import {join} from 'node:path';
+    write(gh, `#!/usr/bin/env node
+import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';import {spawnSync} from 'node:child_process';import {join} from 'node:path';
 const cfg=JSON.parse(readFileSync(${JSON.stringify(settings)},'utf8')),a=process.argv.slice(2);
 const sha=spawnSync('git',['--git-dir',cfg.origin,'rev-parse','refs/heads/feat/WEB-1'],{encoding:'utf8'}).stdout.trim();
 if(a[0]==='api')console.log(sha);
 else if(a[0]==='run'&&a[1]==='list')console.log(JSON.stringify(['CI','RC'].map((name,i)=>({databaseId:i+1,url:'https://example.invalid/run/'+i,name,status:'completed',conclusion:'success',headSha:sha}))));
 else if(a[0]==='run'&&a[1]==='download'){const d=a[a.indexOf('--dir')+1];mkdirSync(d,{recursive:true});writeFileSync(join(d,'web.txt'),'fixture artifact');}
 else console.log('{}');`);
+    chmodSync(gh, 0o700);
     const remoteConfig = suffix => ({lingxiCli:remote, session:'fixture', worktreeRoot:join(root,suffix), repositoryRoot:repo, shellKind:process.platform==='win32'?'cmd':'posix'});
     const role = {executable:process.execPath,args:[agent],target:'remote'};
     write(project, JSON.stringify({repository:'fixture/web',developmentBranchPattern:'feat/{taskId}',commands:mode==='dirty-quality'?['node dirty.mjs']:['node --test web.test.mjs'],runtime:{remotes:{development:remoteConfig('dev'),test:remoteConfig('test')},agent:role,tester:role,gh,workflows:{required:['CI'],e2eRequired:[],rc:{workflow:'rc.yml',required:['RC']}},release:{autoAfterGate:false}}}));
