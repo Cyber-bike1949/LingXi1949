@@ -20,12 +20,18 @@ try {
         $Stage = Join-Path $Base ('.download.' + [guid]::NewGuid().ToString())
         New-Item -ItemType Directory -Path $Stage | Out-Null
         $Asset = "lingxi-remote-$Version-win32-x64.tar.gz"
-        $Url = "https://github.com/Cyber-bike1949/LingXi1949/releases/download/remote-$Version"
-        Write-Host "Downloading LingXi Remote $Version..."
-        foreach ($File in @($Asset, "$Asset.sha256")) {
-            try { Invoke-WebRequest -UseBasicParsing -Uri "$Url/$File" -OutFile (Join-Path $Stage $File) }
-            catch { throw "Download failed. Check that remote-$Version is published with ${File}: https://github.com/Cyber-bike1949/LingXi1949/releases. $($_.Exception.Message)" }
+        $OfficialBase = "https://github.com/Cyber-bike1949/LingXi1949/releases/download/remote-$Version"
+        $MirrorBases = if ($env:LINGXI_REMOTE_MIRRORS) { $env:LINGXI_REMOTE_MIRRORS -split "," } elseif ($env:LINGXI_REMOTE_MIRROR) { @($env:LINGXI_REMOTE_MIRROR) } else { @($OfficialBase) }
+        function Download-ReleaseFile([string]$File) {
+            $last = $null
+            foreach ($BaseUrl in $MirrorBases) {
+                try { Invoke-WebRequest -UseBasicParsing -Uri "$($BaseUrl.TrimEnd("/"))/$File" -OutFile (Join-Path $Stage $File); return } catch { $last = $_ }
+            }
+            throw "Download failed for $File. Set LINGXI_REMOTE_MIRRORS to reachable Release download roots (comma separated). $last"
         }
+        Write-Host "Downloading LingXi Remote $Version..."
+        Download-ReleaseFile $Asset
+        Download-ReleaseFile "$Asset.sha256"
         $Checksum = (Get-Content -Raw (Join-Path $Stage "$Asset.sha256")).Trim() -split '\s+'
         if ($Checksum.Count -ne 2 -or $Checksum[0] -notmatch '^[0-9a-fA-F]{64}$' -or $Checksum[1] -ne $Asset) { throw 'Invalid checksum file' }
         if ((Get-FileHash (Join-Path $Stage $Asset) -Algorithm SHA256).Hash -ne $Checksum[0]) { throw 'Package checksum mismatch' }

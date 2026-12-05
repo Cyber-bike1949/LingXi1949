@@ -109,6 +109,7 @@ export async function shell(service) {
   let control = false;
   let controlBuffer = '';
   let interactive = false;
+  let prompting = false;
   const openingOutput = [];
   terminal.onData(data => {
     if (interactive) process.stdout.write(data);
@@ -134,6 +135,7 @@ export async function shell(service) {
     } finally { reader.close(); }
   };
   const onData = async data => {
+    if (prompting) return;
     if (!control) {
       const marker = data.indexOf('\x1d');
       if (marker < 0) { terminal.write(data); return; }
@@ -151,7 +153,9 @@ export async function shell(service) {
         const line = controlBuffer.trim(); controlBuffer = ''; control = false;
         if (line) {
           if (rawCapable) stdin.setRawMode(false);
-          const keep = await runControl(line);
+          prompting = true;
+          let keep;
+          try { keep = await runControl(line); } finally { prompting = false; }
           if (!keep) { await terminal.close(); return; }
           if (rawCapable) stdin.setRawMode(true);
         }
@@ -181,7 +185,7 @@ export async function shell(service) {
     stdin.resume();
     for (const data of openingOutput) process.stdout.write(data);
     openingOutput.length = 0;
-    process.stdout.write(`已连接至 ${service.binding.deviceId} 的持续远程终端（${opened.shell}）。\nCtrl+] 打开控制命令（/ls、/upload、/download、/exit）；其余按键按字节透传。\n`);
+    process.stdout.write(`已连接至 ${service.binding.deviceId} 的持续远程终端（${opened.shell}）。\nCtrl+] 打开控制命令（/ls、/upload、/download、/exit）；上传/下载会依次询问本地路径、远程路径和是否覆盖；其余按键按字节透传。\n`);
     await stopped;
   } catch (error) {
     if (!interrupted) throw error;

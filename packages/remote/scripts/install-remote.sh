@@ -21,14 +21,21 @@ trap cleanup EXIT
 if [[ ! -e "$DEST" ]]; then
   STAGE="$(mktemp -d "$BASE/.download.XXXXXXXX")"
   ASSET="lingxi-remote-$VERSION-linux-x64.tar.gz"
-  URL="https://github.com/Cyber-bike1949/LingXi1949/releases/download/remote-$VERSION"
+  OFFICIAL_BASE="https://github.com/Cyber-bike1949/LingXi1949/releases/download/remote-$VERSION"
+  MIRRORS="${LINGXI_REMOTE_MIRRORS:-${LINGXI_REMOTE_MIRROR:-$OFFICIAL_BASE}}"
+  IFS=',' read -r -a MIRROR_BASES <<< "$MIRRORS"
+  download_release_file() {
+    local file="$1" base
+    for base in "${MIRROR_BASES[@]}"; do
+      base="${base%/}"
+      if curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 600 "$base/$file" -o "$STAGE/$file"; then return 0; fi
+    done
+    echo "下载失败：$file。请检查网络，或设置 LINGXI_REMOTE_MIRRORS 为可访问的 Release 下载根地址（逗号分隔）。" >&2
+    return 1
+  }
   echo "正在下载 LingXi Remote $VERSION…"
-  for file in "$ASSET" "$ASSET.sha256"; do
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSL --retry 2 --connect-timeout 20 --max-time 600 "$URL/$file" -o "$STAGE/$file" || {
-      echo "下载失败。请确认 remote-$VERSION 已公开发布且包含 $file：https://github.com/Cyber-bike1949/LingXi1949/releases" >&2
-      exit 1
-    }
-  done
+  download_release_file "$ASSET"
+  download_release_file "$ASSET.sha256"
   read -r EXPECTED NAME < "$STAGE/$ASSET.sha256"
   [[ "$EXPECTED" =~ ^[0-9a-fA-F]{64}$ && "$NAME" == "$ASSET" ]] || { echo 'Invalid checksum file' >&2; exit 1; }
   printf '%s  %s\n' "$EXPECTED" "$ASSET" | (cd "$STAGE" && sha256sum -c -)

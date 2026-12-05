@@ -21,7 +21,12 @@ export function taskPrompt(task, role, project, documents) {
   if (!documents?.requirementContent || !documents?.testCaseContent) throw new Error('APPROVED_DOCUMENT_CONTENT_REQUIRED');
   if (createHash('sha256').update(documents.requirementContent).digest('hex') !== task.requirementHash) throw new Error('APPROVED_REQUIREMENT_HASH_MISMATCH');
   if (createHash('sha256').update(documents.testCaseContent).digest('hex') !== task.testCaseHash) throw new Error('APPROVED_TEST_CASE_HASH_MISMATCH');
-  return { taskId: task.id, role, repository: task.repository, branch: task.branch, baseSha: task.baseSha, inputContract: { requirementHash: task.requirementHash, testCaseHash: task.testCaseHash }, approvedDocuments: { requirement: documents.requirementContent, testCases: documents.testCaseContent }, requiredCommands: project.commands, requiredOutput: ['commitSha', 'testResults', 'Lingxi taskId', 'handoffReport'], gitInstructions: ['Work only on the assigned branch.', 'Run the required commands and fix failures.', 'Create a commit for the completed change.', 'Push the assigned branch to origin without force-pushing.'], prohibited: ['change acceptance criteria', 'force push', 'create release tag'], compatibility: 'Do not modify or replace existing LingXi manual control or AI CLI bindings.' };
+  if (!['developer', 'tester'].includes(role)) throw new Error('INVALID_TASK_ROLE');
+  const testing = role === 'tester';
+  return { taskId: task.id, role, repository: task.repository, branch: task.branch, baseSha: task.baseSha, inputContract: { requirementHash: task.requirementHash, testCaseHash: task.testCaseHash }, approvedDocuments: { requirement: documents.requirementContent, testCases: documents.testCaseContent }, requiredCommands: project.commands, requiredOutput: ['commitSha', 'testResults', 'Lingxi taskId', 'handoffReport'], gitInstructions: testing
+    ? ['Verify the assigned deliverySha in the detached test worktree.', 'Run the approved test cases and required commands; report failures without changing tracked files.', 'Do not switch branches, create commits, push, or repair implementation code. Leave the worktree at deliverySha and clean.']
+    : ['Work only on the assigned branch.', 'Run the required commands and fix failures.', 'Create a commit for the completed change.', 'Push the assigned branch to origin without force-pushing.'],
+    prohibited: ['change acceptance criteria', 'force push', 'create release tag', ...(testing ? ['modify tracked files', 'commit', 'push', 'switch branches'] : [])], compatibility: 'Do not modify or replace existing LingXi manual control or AI CLI bindings.' };
 }
 
 export function runtimeConfig(project) {

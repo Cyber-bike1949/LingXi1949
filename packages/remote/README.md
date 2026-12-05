@@ -146,6 +146,20 @@ Linux 严格 AI 模式需要预先安装 `bubblewrap`（Ubuntu：`sudo apt insta
 
 两种方式都会进入同一个配置向导。
 
+### 网络不稳定或需要升级
+
+安装器会先使用 GitHub Release，并对每个文件重试；网络受限时可提供一个或多个 Release 下载根地址，脚本会按顺序回退。每个地址必须能直接访问 `lingxi-remote-<版本>-<平台>-x64.tar.gz` 和同名 `.sha256` 文件：
+
+```bash
+export LINGXI_REMOTE_MIRRORS="https://你的镜像/remote-5.0.10,https://github.com/Cyber-bike1949/LingXi1949/releases/download/remote-5.0.10"
+export LINGXI_NODE_MIRRORS="https://你的 Node 镜像/dist,https://nodejs.org/dist"
+export LINGXI_NPM_REGISTRY="https://你的 npm 镜像/"
+```
+
+PowerShell 使用 `$env:LINGXI_REMOTE_MIRRORS`、`$env:LINGXI_NODE_MIRRORS` 和 `$env:LINGXI_NPM_REGISTRY`。这些变量只影响下载源，不改变校验：Release 包和 Node 运行库仍必须通过 SHA-256 校验。升级时再次执行同一条安装命令即可；安装器使用临时目录和锁文件，不会覆盖已有设备身份、配对或配置。
+
+如果目标设备关机、睡眠或实例被停止，插件没有可连接的 Agent；恢复实例后必须让 Agent 重新启动。安装向导会启动 Agent，并默认尝试注册当前用户的开机服务：Linux 使用 systemd user service，Windows 使用任务计划程序。`setup-result.json` 会记录 `autostart.status`；需要把服务注册失败视为错误时，追加 `--autostart true`，只想运行一次时使用 `--autostart false`。服务必须使用同一个安装目录和用户配置目录；不要为每次插件连接临时启动一份 Agent。
+
 ### 需要自定义安装位置或使用高级参数？
 
 安装前可通过环境变量 `LINGXI_REMOTE_HOME` 更换安装根目录，`LINGXI_REMOTE_VERSION` 指定已发布的版本（例如 `5.0.11`）。下载脚本名为 `install-remote.sh` / `install-remote.ps1`。
