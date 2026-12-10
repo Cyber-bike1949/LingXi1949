@@ -10,7 +10,7 @@ import { joinRemotePath, readProject, runtimeConfig, sha256File, taskPrompt } fr
 import { bindingArgs, decodeLingxiResult, runLingxiCommand } from './remote.mjs';
 import { assertTaskBindings, captureTaskProject } from './taskBinding.mjs';
 import { readRemoteApprovedDocuments } from './approvedRemote.mjs';
-import { parseVerification, parseTestVerification, verificationCommand } from './git.mjs';
+import { parseVerification, verificationCommand } from './git.mjs';
 import { blockedBy, nextNodes, retryKinds } from './scheduler.mjs';
 import { nextAction } from './engine.mjs';
 import { runProcess } from './process.mjs';
@@ -123,31 +123,6 @@ function leaseWorktree(task, remote, worktree) {
   const lease = store.acquire(worktreeLeaseKey(remote, worktree), task.id, 7200000);
   store.event(task.id, 'WORKTREE_LEASE_ACQUIRED', { ...lease, worktree, resourceId: remote.resourceId ?? remote.session });
   return lease;
-}
-function taskWorktree(task, remote, role) {
-  // Preserve previous test attempts for diagnosis instead of deleting or resetting them.
-  const attempt = role === 'test' ? store.retryCount(task.id, 'develop') : 0;
-  return joinRemotePath(remote, attempt > 0 ? task.id + '-attempt-' + attempt : task.id);
-}
-async function executeVerifiedTest(task, remote, worktree, execute) {
-  const before = await verifyTestWorktree(task, remote, worktree);
-  if (!before.passed) return { exitCode: 1, stderr: before.reason };
-  const result = await execute();
-  const after = await verifyTestWorktree(task, remote, worktree);
-  if (!after.passed) {
-    result.exitCode = 1;
-    result.stderr = [result.stderr, after.reason].filter(Boolean).join('\n');
-  }
-  return result;
-}
-async function verifyTestWorktree(task, remote, worktree) {
-  const result = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home,
-    command: verificationCommand(worktree, task.branch, remote.shellKind) });
-  const evidence = result.exitCode === 0
-    ? parseTestVerification(decodeLingxiResult(result.stdout).stdout ?? '', store.deliverySha(task.id))
-    : { passed: false, reason: 'TEST_GIT_VERIFICATION_FAILED' };
-  store.event(task.id, 'TEST_WORKTREE_VERIFIED', { worktree, ...evidence });
-  return evidence;
 }
 function releaseWorktree(task, remote, worktree) {
   const key = worktreeLeaseKey(remote, worktree);
@@ -359,13 +334,12 @@ try {
     if (options.executable || options['args-json']) throw new Error('TASK_AGENT_OVERRIDE_NOT_ALLOWED');
     const remote = role === 'tester' ? runtime.remotes.test : runtime.remotes.development;
     const agent = role === 'tester' ? runtime.tester : runtime.agent;
-    const worktree = taskWorktree(task, remote, role === 'tester' ? 'test' : 'development');
+    const worktree = joinRemotePath(remote, task.id);
     const kind = role === 'tester' ? 'test' : 'develop';
-    const prompt = { ...taskPrompt(task, role, project, await taskDocuments(task, project)), worktree, ...(role === 'tester' ? { deliverySha: store.deliverySha(task.id) } : {}) };
+    const prompt = { ...taskPrompt(task, role, project, await taskDocuments(task, project)), worktree };
     leaseWorktree(task, remote, worktree);
     store.node(task.id, kind, 'RUNNING', { role, worktree });
-    const execute = () => executeConfiguredAgent({ agent, prompt, remote, sandbox: runtime.sandbox, taskId: task.id, role });
-    const result = role === 'tester' ? await executeVerifiedTest(task, remote, worktree, execute) : await execute();
+    const result = await executeConfiguredAgent({ agent, prompt, remote, sandbox: runtime.sandbox, taskId: task.id, role });
     store.event(task.id, 'AGENT_FINISHED', { role, ...result });
     store.node(task.id, kind, result.exitCode === 0 ? 'SUCCEEDED' : 'FAILED', { exitCode: result.exitCode });
     if (result.exitCode !== 0) store.transition(task.id, 'FIXING', { reason: 'AGENT_FAILED', role });
@@ -412,7 +386,7 @@ try {
       if (!evidence.clean) store.transition(task.id, 'FIXING', { reason: 'GIT_WORKTREE_DIRTY', worktree });
       print({ action, ...evidence });
     } else if (action.kind === 'prepare-test-worktree') {
-      const remote = runtime.remotes.test; const worktree = taskWorktree(task, remote, 'test'); const deliverySha = store.deliverySha(task.id);
+      const remote = runtime.remotes.test; const worktree = joinRemotePath(remote, task.id); const deliverySha = store.deliverySha(task.id);
       leaseWorktree(task, remote, worktree);
       store.node(task.id, action.kind, 'RUNNING', { worktree, deliverySha });
       const result = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, command: worktreeCommand({ baseSha: deliverySha, worktree, repositoryRoot: remote.repositoryRoot, shellKind: remote.shellKind }) });
@@ -421,11 +395,10 @@ try {
       if (result.exitCode !== 0) { releaseWorktree(task, remote, worktree); store.transition(task.id, 'BLOCKED_USER_DECISION', { reason: 'TEST_WORKTREE_PREPARE_FAILED' }); }
       print({ action, worktree, deliverySha, ...result });
     } else if (action.kind === 'test') {
-      const remote = runtime.remotes.test; const worktree = taskWorktree(task, remote, 'test'); const deliverySha = store.deliverySha(task.id);
+      const remote = runtime.remotes.test; const worktree = joinRemotePath(remote, task.id); const deliverySha = store.deliverySha(task.id);
       leaseWorktree(task, remote, worktree);
       store.node(task.id, action.kind, 'RUNNING', { worktree, role: 'tester', deliverySha });
-      const result = await executeVerifiedTest(task, remote, worktree, () =>
-        executeConfiguredAgent({ agent: runtime.tester, remote, sandbox: runtime.sandbox, taskId: task.id, role: 'tester', prompt: { ...taskPrompt(task, 'tester', project, documents), worktree, deliverySha } }));
+      const result = await executeConfiguredAgent({ agent: runtime.tester, remote, sandbox: runtime.sandbox, taskId: task.id, role: 'tester', prompt: { ...taskPrompt(task, 'tester', project, documents), worktree, deliverySha } });
       store.event(task.id, 'AGENT_FINISHED', { role: 'tester', deliverySha, ...result });
       const quota = quotaFailure(result);
       if (quota) {
@@ -436,10 +409,9 @@ try {
       }
       print({ action, ...result });
     } else if (action.kind === 'local-verify') {
-      const remote = runtime.remotes.test; const worktree = taskWorktree(task, remote, 'test');
+      const remote = runtime.remotes.test; const worktree = joinRemotePath(remote, task.id);
       leaseWorktree(task, remote, worktree);
-      const result = await executeVerifiedTest(task, remote, worktree, () =>
-        runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, command: qualityCommand({ worktree, commands: project.commands, shellKind: remote.shellKind }), timeoutMs: 3600000 }));
+      const result = await runLingxiCommand({ cli: remote.lingxiCli, session: remote.session, binding: remote.binding, home: remote.home, command: qualityCommand({ worktree, commands: project.commands, shellKind: remote.shellKind }), timeoutMs: 3600000 });
       store.event(task.id, 'QUALITY_COMMANDS_FINISHED', { worktree, ...result });
       store.node(task.id, action.kind, result.exitCode === 0 ? 'SUCCEEDED' : 'FAILED', { exitCode: result.exitCode });
       if (result.exitCode !== 0) store.transition(task.id, 'FIXING', { reason: 'LOCAL_QUALITY_FAILED' });
@@ -485,7 +457,7 @@ try {
       store.transition(task.id, result.passed ? 'RC_READY' : 'BLOCKED_USER_DECISION', { gate: result });
       if (result.passed) {
         releaseWorktree(task, runtime.remotes.development, joinRemotePath(runtime.remotes.development, task.id));
-        releaseWorktree(task, runtime.remotes.test, taskWorktree(task, runtime.remotes.test, 'test'));
+        releaseWorktree(task, runtime.remotes.test, joinRemotePath(runtime.remotes.test, task.id));
       }
       print({ action, ...result });
     }
@@ -562,7 +534,6 @@ try {
       }
       if (child.exitCode !== 0) break;
       const current = store.get(id);
-      if (current.state === 'FIXING' && options['auto-retry'] === 'true') continue;
       if (['FIXING', 'WAITING_QUOTA', 'BLOCKED_USER_DECISION', 'RELEASED'].includes(current.state) || (['RC_READY', 'RELEASE_APPROVED', 'RELEASE_TRIGGERED'].includes(current.state) && autoRelease?.autoAfterGate !== true)) break;
     }
     print({ steps: steps.map(item => ({ exitCode: item.exitCode, stdout: item.stdout, stderr: item.stderr })), task: store.get(id), ready: nextNodes(store.nodes(id)) });

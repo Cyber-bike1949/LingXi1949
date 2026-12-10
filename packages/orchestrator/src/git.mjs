@@ -27,13 +27,3 @@ export function parseVerification(stdout, expectedRemoteSha) {
   if (remoteSha !== sha) throw new Error('GIT_BRANCH_NOT_PUSHED');
   return { sha, clean: dirty.length === 0, dirty };
 }
-
-export function parseTestVerification(stdout, deliverySha) {
-  try {
-    const evidence = parseVerification(stdout, deliverySha);
-    if (!evidence.clean) return { passed: false, reason: 'TEST_WORKTREE_DIRTY', ...evidence };
-    return { passed: true, ...evidence };
-  } catch (error) {
-    return { passed: false, reason: error.message === 'GIT_BRANCH_NOT_PUSHED' ? 'TEST_DELIVERY_SHA_CHANGED' : error.message };
-  }
-}

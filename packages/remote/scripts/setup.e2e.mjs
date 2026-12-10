@@ -16,7 +16,7 @@ async function environment(name) {
   const env = { ...process.env, XDG_CONFIG_HOME: config, APPDATA: config, LOCALAPPDATA: config, XDG_RUNTIME_DIR: runtime };
   environments.push(env); return env;
 }
-const run = (env, ...args) => exec(process.execPath, [setup, '--agent', agent, '--loopback', 'true', '--autostart', 'false', ...args], {env, timeout:90000});
+const run = (env, ...args) => exec(process.execPath, [setup, '--agent', agent, '--loopback', 'true', ...args], {env, timeout:90000});
 try {
   const targetEnv = await environment('target');
   const targetHome = join(root, 'target-user'); await mkdir(targetHome);
