@@ -13,7 +13,7 @@ import { createServer } from 'node:net';
 const { values: args } = parseArgs({ options: Object.fromEntries(['obsidian','agent','plugin','output'].map(k => [k,{type:'string'}])) });
 const output = resolve(args.output ?? 'test-results/obsidian');
 await mkdir(output, { recursive: true });
-const cases = ['插件加载','打开本地终端','界面输入命令与输出','添加并连接远程设备','断开后重连','研发任务进度与测试报告'].map(name => ({ name, status: 'not-run' }));
+const cases = ['插件加载','打开本地终端','界面输入命令与输出','添加并连接远程设备','断开后重连'].map(name => ({ name, status: 'not-run' }));
 const report = { platform: process.platform, arch: process.arch, node: process.version, startedAt: new Date().toISOString(), cases };
 let application, page, agent, obsidianProcess;
 let current = 0;
@@ -194,65 +194,11 @@ try {
     const remoteCard = page.locator('.termesh-device-card.is-remote').first();
     await remoteCard.click();
     await page.locator('.termesh-device-card.is-remote.status-connected').waitFor({ state: 'visible' });
-    await page.locator('.termesh-device-card.is-remote.status-connected .termesh-device-more').click();
     // The disconnect action is the first menu item when connected.
     await page.locator('.menu .menu-item').first().click();
     await page.locator('.termesh-device-card.is-remote:not(.status-connected)').waitFor();
     await page.locator('.termesh-device-card.is-remote').click();
     await command(`LINGXI_RECONNECTED_${randomBytes(6).toString('hex')}`);
-  });
-  await record(5, async () => {
-    const snapshot = {
-      schemaVersion: 1,
-      source: 'lingxi-orchestrator',
-      repository: 'example/web-app',
-      updatedAt: new Date().toISOString(),
-      tasks: [{
-        id: 'RND-UI-001',
-        title: '任务列表支持状态筛选',
-        state: 'CI_VERIFYING',
-        branch: 'feat/ai-RND-UI-001',
-        updatedAt: new Date().toISOString(),
-        currentNode: 'e2e',
-        nodes: [
-          { kind: 'develop', state: 'SUCCEEDED', data: { deliverySha: 'a'.repeat(40) } },
-          { kind: 'test', state: 'SUCCEEDED', data: { passed: true } },
-          { kind: 'ci', state: 'SUCCEEDED', data: { passed: true } },
-          { kind: 'e2e', state: 'RUNNING', data: {} },
-        ],
-        workflows: [
-          { name: 'Web Demo CI', status: 'completed', conclusion: 'success', url: 'https://github.com/example/web-app/actions/runs/1' },
-        ],
-        artifacts: [{ kind: 'test-report', sha: 'b'.repeat(64) }],
-        testReport: { url: 'https://github.com/example/web-app/blob/main/TEST-HANDOFF.md', results: '用例 8 项，通过 8 项，失败 0 项。' },
-        events: [],
-      }],
-    };
-    const fixturePath = join(work, 'orchestrator-status', 'tasks.json');
-    await mkdir(dirname(fixturePath), { recursive: true });
-    await writeFile(fixturePath, JSON.stringify(snapshot));
-    await home();
-    await page.bringToFront();
-    await page.locator('.termesh-home-actions button').filter({ hasText: '研发任务' }).click();
-    const tasksView = page.locator('.termesh-remote-tasks-view');
-    await tasksView.waitFor({ state: 'visible' });
-    await tasksView.locator('input').fill(fixturePath);
-    await tasksView.getByRole('button', { name: '刷新任务' }).click();
-    const task = tasksView.locator('details').filter({ hasText: 'RND-UI-001' });
-    await task.waitFor();
-    await task.locator('summary').click();
-    await task.getByText('端到端测试：执行中').waitFor();
-    await task.getByText('用例 8 项，通过 8 项，失败 0 项。').waitFor();
-    await task.getByText('打开交接报告').waitFor();
-    await task.getByText('Web Demo CI · success').waitFor();
-    // Keep the rendered snapshot visible while ensuring screenshots contain no absolute paths.
-    await tasksView.locator('input').fill('');
-    await tasksView.locator('input').blur();
-    await tasksView.locator('input').evaluate(input => input.setAttribute('placeholder', ''));
-    await page.evaluate(() => {
-      for (const leaf of window.app.workspace.getLeavesOfType('terminal-view')) leaf.detach();
-    });
-    await tasksView.waitFor({ state: 'visible' });
   });
 } catch (error) {
   cases[current].status = 'failed'; cases[current].error = error.stack ?? String(error);

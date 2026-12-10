@@ -10,9 +10,7 @@
     "build:remote": "pnpm --dir packages/remote build",
     "test:remote": "pnpm --dir packages/remote test",
     "test:e2e:remote": "pnpm --dir packages/remote test:e2e",
-    "build:orchestrator": "pnpm --dir packages/orchestrator build",
-    "test:orchestrator": "pnpm --dir packages/orchestrator test",
-    "build": "pnpm build:plugin && pnpm build:remote && pnpm build:orchestrator",
-    "test": "pnpm test:plugin && pnpm test:remote && pnpm test:orchestrator"
+    "build": "pnpm build:plugin && pnpm build:remote",
+    "test": "pnpm test:plugin && pnpm test:remote"
   }
 }

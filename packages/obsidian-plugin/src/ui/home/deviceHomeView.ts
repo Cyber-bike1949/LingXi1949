@@ -101,10 +101,6 @@ export class DeviceHomeView extends ItemView {
 
     const connections = this.plugin.getDeviceConnectionManager();
     const pairedDevices = this.plugin.getPairedDeviceStore().list();
-    const taskButton = actions.createEl('button', { text: '研发任务' });
-    taskButton.setAttribute('aria-label', '查看被控设备的研发任务进度');
-    taskButton.disabled = !pairedDevices.some(device => connections.isConnected(device.nodeId));
-    taskButton.addEventListener('click', () => { void this.plugin.activateRemoteTasksView(); });
     const cards = buildDeviceHomeCards(pairedDevices, connections);
     const grid = container.createDiv({ cls: 'termesh-device-grid' });
     for (const card of cards) this.renderCard(grid, card);

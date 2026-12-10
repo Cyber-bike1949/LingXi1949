@@ -1,5 +1,4 @@
 import { BuiltinShortcutModal } from './ui/terminal/builtinShortcutModal';
-import { REMOTE_TASKS_VIEW_TYPE, RemoteTasksView } from './ui/terminal/remoteTasksView';
 import { DEVICE_PAIRING_VIEW_TYPE, AddDeviceView } from './ui/home/addDeviceView';
 import type { View, WorkspaceLeaf } from 'obsidian';
 import { addIcon, FileSystemAdapter, MarkdownView, Modal, Notice, Plugin, TFile, normalizePath, requestUrl, setIcon, setTooltip } from 'obsidian';
@@ -131,7 +130,7 @@ type ElectronRemoteRuntime = {
  * Main class for the Obsidian Terminal plugin
  */
 export default class TerminalPlugin extends Plugin {
-  settings!: TerminalSettings;
+  declare settings: TerminalSettings;
   featureVisibilityManager!: FeatureVisibilityManager;
   
   // Lazily initialized services
@@ -681,14 +680,6 @@ export default class TerminalPlugin extends Plugin {
       DEVICE_HOME_VIEW_TYPE,
       (leaf: WorkspaceLeaf) => new DeviceHomeView(leaf, this),
     );
-    this.registerView(
-      DEVICE_PAIRING_VIEW_TYPE,
-      (leaf: WorkspaceLeaf) => new AddDeviceView(leaf, this),
-    );
-    this.registerView(
-      REMOTE_TASKS_VIEW_TYPE,
-      (leaf: WorkspaceLeaf) => new RemoteTasksView(leaf, this),
-    );
 
     // Register all commands
     this.registerCommands();
@@ -920,9 +911,6 @@ export default class TerminalPlugin extends Plugin {
       deviceShortcutGroups: Array.isArray(loaded?.deviceShortcutGroups)
         ? loaded.deviceShortcutGroups.filter((group) => group && group.schemaVersion === 1)
         : [],
-      orchestratorStatusPaths: loaded?.orchestratorStatusPaths && typeof loaded.orchestratorStatusPaths === 'object' && !Array.isArray(loaded.orchestratorStatusPaths)
-        ? Object.fromEntries(Object.entries(loaded.orchestratorStatusPaths).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
-        : {},
     };
   }
 
@@ -1144,11 +1132,7 @@ export default class TerminalPlugin extends Plugin {
     const { workspace } = this.app;
     const existingLeaf = workspace.getLeavesOfType(DEVICE_HOME_VIEW_TYPE)[0];
     const leaf = existingLeaf ?? targetLeaf ?? workspace.getLeaf('tab');
-    if (!existingLeaf) {
-      await leaf.setViewState({ type: DEVICE_HOME_VIEW_TYPE, active: true });
-    } else {
-      (existingLeaf.view as DeviceHomeView).refreshView();
-    }
+    if (!existingLeaf) await leaf.setViewState({ type: DEVICE_HOME_VIEW_TYPE, active: true });
     workspace.setActiveLeaf(leaf, { focus: true });
   }
 
@@ -1157,14 +1141,6 @@ export default class TerminalPlugin extends Plugin {
     const existingLeaf = workspace.getLeavesOfType(DEVICE_PAIRING_VIEW_TYPE)[0];
     const leaf = existingLeaf ?? targetLeaf ?? workspace.getLeaf('tab');
     if (!existingLeaf) await leaf.setViewState({ type: DEVICE_PAIRING_VIEW_TYPE, active: true });
-    workspace.setActiveLeaf(leaf, { focus: true });
-  }
-
-  async activateRemoteTasksView(targetLeaf?: WorkspaceLeaf): Promise<void> {
-    const { workspace } = this.app;
-    const existingLeaf = workspace.getLeavesOfType(REMOTE_TASKS_VIEW_TYPE)[0];
-    const leaf = existingLeaf ?? targetLeaf ?? workspace.getLeaf('tab');
-    if (!existingLeaf) await leaf.setViewState({ type: REMOTE_TASKS_VIEW_TYPE, active: true });
     workspace.setActiveLeaf(leaf, { focus: true });
   }
 
@@ -1810,11 +1786,6 @@ export default class TerminalPlugin extends Plugin {
    * Register all commands
    */
   private registerCommands(): void {
-    this.addCommand({
-      id: 'remote-model-tasks',
-      name: '远程模型任务',
-      callback: () => { void this.activateRemoteTasksView(); },
-    });
     // Open terminal
     this.addCommand({
       id: 'open-terminal',
@@ -1937,7 +1908,7 @@ export default class TerminalPlugin extends Plugin {
         if (terminal) {
           if (!checking) {
             terminal.increaseFontSize();
-          }
+                   }
           return true;
         }
         return false;
@@ -2320,7 +2291,7 @@ export default class TerminalPlugin extends Plugin {
   }
 
   private getActiveEditorContext(): { editor: { getSelection: () => string; getValue: () => string } | null; filePath: string | null } {
-    const activeEditor = (this.app.workspace as typeof this.app.workspace & {
+    const activeEditor = (this.app.workspace as unknown as typeof this.app & {
       activeEditor?: {
         editor?: { getSelection: () => string; getValue: () => string };
         file?: { path: string };
@@ -2829,8 +2800,8 @@ export default class TerminalPlugin extends Plugin {
     const partition = partitionLaunchers(visibleScripts);
 
     // Apply the user's "hide unavailable launchers" preference. We never
-    // hide a launcher whose status is still 'unknown' — the menu shows it
-    // as "Checking…" so the user still sees something during the very
+    // hide a launcher whose status is still 'unknown' — the menu
+    // shows it as "Checking…" so the user still sees something during the very
     // first probe.
     const filterAvailable = (script: PresetScript): boolean => {
       if (!hideUnavailable) return true;
