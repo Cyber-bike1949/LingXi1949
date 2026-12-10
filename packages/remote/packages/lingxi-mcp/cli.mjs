@@ -113,11 +113,6 @@ async function main() {
     try { print(store.list(options.session)); } finally { store.close(); }
     return;
   }
-  if (command === 'binding') {
-    const id = required('session'); const binding = read(sessionPath(id));
-    if (binding.id !== id || !['deviceId', 'workDir', 'shell'].every(key => typeof binding[key] === 'string' && binding[key])) throw new Error('INVALID_SESSION');
-    print({ session: id, deviceId: binding.deviceId, workDir: binding.workDir, shell: binding.shell }); return;
-  }
   if (command === 'config') {
     const id = required('session'); read(sessionPath(id));
     const argv = [fileURLToPath(import.meta.url), 'serve', '--home', home, '--session', id];
@@ -240,9 +235,6 @@ async function main() {
   if (['serve', 'shell', 'exec', 'list', 'upload', 'download'].includes(command)) {
     const id = required('session');
     const config = read(sessionPath(id));
-    for (const [option, field] of [['expected-device', 'deviceId'], ['expected-workdir', 'workDir'], ['expected-shell', 'shell']]) {
-      if (options[option] !== undefined && options[option] !== config[field]) throw new Error('SESSION_BINDING_MISMATCH');
-    }
     const device = devices.get(config.deviceId);
     if (!device || config.id !== id) throw new Error('INVALID_SESSION');
     const unlock = lock(id);

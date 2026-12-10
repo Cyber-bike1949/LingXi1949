@@ -5,14 +5,12 @@ import { dirname } from 'node:path';
 
 // The bridge deliberately owns the real MCP server outside the AI sandbox.
 // The sandbox receives only a Unix socket and never the pairing profile.
-export async function startAiBridge({ socketPath, node, cli, home, session, expectedBinding }) {
+export async function startAiBridge({ socketPath, node, cli, home, session }) {
   await rm(socketPath, { force: true });
   await mkdir(dirname(socketPath), { recursive: true, mode: 0o700 });
   const children = new Set();
   const server = createServer(socket => {
-    const args = [cli, 'serve', '--home', home, '--session', session];
-    if (expectedBinding) args.push('--expected-device', expectedBinding.deviceId, '--expected-workdir', expectedBinding.workDir, '--expected-shell', expectedBinding.shell);
-    const child = spawn(node, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(node, [cli, 'serve', '--home', home, '--session', session], { stdio: ['pipe', 'pipe', 'pipe'] });
     children.add(child);
     socket.pipe(child.stdin); child.stdout.pipe(socket);
     child.stderr.on('data', data => process.stderr.write(data));

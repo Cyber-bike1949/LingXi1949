@@ -1,5 +1,5 @@
 export function preflightPlan({ project, runtime }) {
-  const remoteNames = Object.entries(runtime.remotes).map(([role, remote]) => ({ role, session: remote.session, cli: remote.lingxiCli, home: remote.home, binding: remote.binding, shellKind: remote.shellKind, repositoryRoot: remote.repositoryRoot }));
+  const remoteNames = Object.entries(runtime.remotes).map(([role, remote]) => ({ role, session: remote.session, cli: remote.lingxiCli, shellKind: remote.shellKind, repositoryRoot: remote.repositoryRoot }));
   const agentNames = [
     { role: 'developer', ...runtime.agent, remote: runtime.remotes.development },
     { role: 'tester', ...runtime.tester, remote: runtime.remotes.test }
