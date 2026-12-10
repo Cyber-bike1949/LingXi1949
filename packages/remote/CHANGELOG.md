@@ -1,5 +1,9 @@
 # Remote Product Changelog
 
+## [5.0.12] - 2026-12-10
+
+- Remove automated orchestration interfaces and task-mirror integrations while preserving Remote Agent and MCP terminal/file operations.
+
 ## [5.0.11] - 2026-12-01
 
 - Package Windows release archives with a relative tar output path, allowing the RC and formal Windows product builds to complete.

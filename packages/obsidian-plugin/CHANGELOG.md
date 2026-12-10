@@ -1,3 +1,9 @@
+## [5.0.14] - 2026-12-10
+
+### Changed
+- Remove the optional automated orchestration workflow from the plugin and its task-progress UI.
+- Preserve existing terminal, pairing, Remote MCP, and direct AI CLI functionality.
+
 ## [5.0.13] - 2026-12-01
 
 ### Fixed
