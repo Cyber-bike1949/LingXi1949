@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, openSync, closeSync
 import { homedir } from 'node:os';
 import { dirname, join, resolve, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ensureBubblewrap } from './strict-ai-runtime.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { values: options } = parseArgs({ options: Object.fromEntries([
@@ -98,6 +99,12 @@ try {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   backup(join(home, 'setup-result.json'));
   save('setup-result.json', { status: 'in-progress', role });
+  let ai = 'none';
+  if (role === 'controller') {
+    ai = await ask('ai', '配置 codex / claude / both / none（仅手动控制）', 'both');
+    if (!['codex','claude','both','none'].includes(ai)) throw new Error('INVALID_AI_CHOICE');
+    if (ai !== 'none') ensureBubblewrap();
+  }
   console.log('1/4 检查并启动 Agent');
   await startAgent();
   mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -125,8 +132,6 @@ try {
     const config = invoke('config', '--session', selected.session);
     save('mcp-config.json', config);
     console.log('4/4 配置 AI CLI 接入');
-    const ai = await ask('ai', '配置 codex / claude / both / none（仅手动控制）', 'both');
-    if (!['codex','claude','both','none'].includes(ai)) throw new Error('INVALID_AI_CHOICE');
     const tools = {};
     for (const kind of ai === 'both' ? ['codex','claude'] : ai === 'none' ? [] : [ai]) {
       tools[kind] = await configureAI(kind, selected.session, `lingxi-${selected.session.slice(0, 8)}`);

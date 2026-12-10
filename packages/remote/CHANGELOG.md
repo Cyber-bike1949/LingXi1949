@@ -1,5 +1,10 @@
 # Remote Product Changelog
 
+## [5.0.13] - 2026-12-10
+
+- Check and install Bubblewrap while configuring strict AI on Linux, and verify that the user-namespace sandbox can actually start before completing setup.
+- Skip system package installation for target-only setup and controllers that select `none`.
+
 ## [5.0.12] - 2026-12-10
 
 - Remove automated orchestration interfaces and task-mirror integrations while preserving Remote Agent and MCP terminal/file operations.

@@ -21,7 +21,7 @@ LingXi Remote 让你在一台电脑上，通过命令或 AI 工具操作另一�
 
 到**存放项目、准备被远程操作的设备**上，打开终端，按系统复制执行下面对应的整个代码块。
 
-脚本会下载 [Remote 5.0.12](https://github.com/Cyber-bike1949/LingXi1949/releases/tag/remote-5.0.12)、校验文件、解压并启动配置向导，还会自动补齐 Node.js 和运行依赖。无需手动下载解压，也无需提前安装 Node.js、pnpm 或 Rust。首次安装需要联网，下载期间请等待。
+脚本会下载 [Remote 5.0.13](https://github.com/Cyber-bike1949/LingXi1949/releases/tag/remote-5.0.13)、校验文件、解压并启动配置向导，还会自动补齐 Node.js 和运行依赖。无需手动下载解压，也无需提前安装 Node.js、pnpm 或 Rust。首次安装需要联网，下载期间请等待。
 
 目前支持 **Linux x64 和 Windows x64**，暂不支持 macOS 和 ARM 设备。
 
@@ -102,9 +102,9 @@ LingXi Remote 让你在一台电脑上，通过命令或 AI 工具操作另一�
 “设备、工作目录、Shell”会在创建手动终端或 AI 会话时一起固定；AI 不能在提示词、工具参数或路径中改写它们。
 
 - **手动终端：** 每次启动 `control.sh` / `control.cmd` 并选择设备后，按“被控制端工作目录”提示输入新的 Windows 绝对路径，例如 `C:\Projects\my-app`。进入终端后可直接执行 `cd 'C:\Projects\other-app'`；这个 `cd` 仅对当前 PTY 有效。要让 `/ls`、上传和下载也以新目录为根，退出后新建终端，并在创建时填写新目录。
-- **AI CLI：** Linux 控制端先执行 `bash ~/.local/share/lingxi-remote/5.0.12/control.sh ai`；Windows 控制端在终端执行 `control.cmd ai`。该命令只选择设备、远端工作目录和 Shell，并创建不可变的当前 AI 绑定；随后使用 `control.sh codex`、`control.sh claude`（Windows 对应 `control.cmd codex`、`control.cmd claude`）启动 AI。切换设备或 AI 工作目录时，重新执行 `control ... ai`。严格模式绝不修改用户全局的 Codex/Claude MCP 配置；隔离运行时未安装时，启动命令会拒绝运行，不能降级为可访问控制端的本机 AI。
+- **AI CLI：** Linux 控制端先执行 `bash ~/.local/share/lingxi-remote/5.0.13/control.sh ai`；Windows 控制端在终端执行 `control.cmd ai`。该命令只选择设备、远端工作目录和 Shell，并创建不可变的当前 AI 绑定；随后使用 `control.sh codex`、`control.sh claude`（Windows 对应 `control.cmd codex`、`control.cmd claude`）启动 AI。切换设备或 AI 工作目录时，重新执行 `control ... ai`。严格模式绝不修改用户全局的 Codex/Claude MCP 配置；如果隔离运行时预检失败，配置会中止，不能降级为可访问控制端的本机 AI。
 
-Linux 严格 AI 模式需要预先安装 `bubblewrap`（Ubuntu：`sudo apt install bubblewrap`）。控制端上的真实 LingXi MCP 与配对资料留在宿主进程；Codex/Claude 在临时沙箱中只获得一个无凭据 Unix socket 转发器。沙箱退出后其工作区和临时登录副本会被删除。
+Linux 控制端在配置 Codex/Claude 时会检查并验证 `bubblewrap`；若缺失，会通过 apt、dnf、yum、zypper 或 apk 使用系统包管理器安装，并在需要时请求 `sudo` 授权。安装失败、发行版不受支持或系统未启用所需用户命名空间时，配置会明确失败，不会留下可启动但实际不安全的 AI 配置。被控制端和选择 `none` 的控制端不会触发系统级安装。控制端上的真实 LingXi MCP 与配对资料留在宿主进程；Codex/Claude 在临时沙箱中只获得一个无凭据 Unix socket 转发器。沙箱退出后其工作区和临时登录副本会被删除。
 
 断线后旧终端和旧 AI 请求不接管、不改派；重新启动控制入口后，选择同一已配对设备即可重新建立一个新会话，无须再次输入连接码。只有身份或配对授权轮换、或控制端配对资料丢失时，才需要重新配对。
 
@@ -120,8 +120,8 @@ Linux 严格 AI 模式需要预先安装 `bubblewrap`（Ubuntu：`sudo apt insta
 
 | 系统 | 默认安装目录 |
 | --- | --- |
-| Linux | `~/.local/share/lingxi-remote/5.0.12` |
-| Windows | `%LOCALAPPDATA%\LingXiRemote\5.0.12` |
+| Linux | `~/.local/share/lingxi-remote/5.0.13` |
+| Windows | `%LOCALAPPDATA%\LingXiRemote\5.0.13` |
 
 请保留安装目录。控制端的配置与任务记录默认放在 `~/.lingxi-mcp`；其中 `~` 表示当前用户的主目录。
 
@@ -134,21 +134,22 @@ Linux 严格 AI 模式需要预先安装 `bubblewrap`（Ubuntu：`sudo apt insta
 - 无法连接设备：确认被控制端已开机联网、Agent 已启动，连接码复制完整。
 - 目录或 Shell 验证失败：确认填写的是被控制端上实际存在的完整路径，也可以重新运行向导使用默认值。
 - AI 工具提示未登录：在相应工具中完成账号登录。
+- strict AI 依赖检查失败：确认 Linux 包管理器可用并完成 sudo 授权；若提示用户命名空间不可用，请按发行版设置启用它后重新运行安装向导。strict AI 不会降级为未隔离执行。
 
 如果 Windows 安装时出现 `split(.)`、`Expected ')', got '.'`，这是 5.0.0 安装脚本的引号兼容问题。重新复制执行本文的 Windows 安装命令即可自动修复，已有安装、设备身份和配置会保留。请使用本文的在线安装命令；旧压缩包内的 `install.cmd` 本身不包含这项修复。
 
 ### 可以手动下载安装吗？
 
-可以。在 [Remote 5.0.12 发布页](https://github.com/Cyber-bike1949/LingXi1949/releases/tag/remote-5.0.12) 下载对应平台包，或直接点击：
+可以。在 [Remote 5.0.13 发布页](https://github.com/Cyber-bike1949/LingXi1949/releases/tag/remote-5.0.13) 下载对应平台包，或直接点击：
 
-- [Linux x64 平台包](https://github.com/Cyber-bike1949/LingXi1949/releases/download/remote-5.0.12/lingxi-remote-5.0.12-linux-x64.tar.gz)：解压后，在解压目录执行 `bash install.sh`。
-- [Windows x64 平台包](https://github.com/Cyber-bike1949/LingXi1949/releases/download/remote-5.0.12/lingxi-remote-5.0.12-win32-x64.tar.gz)：解压后，双击 `install.cmd`。
+- [Linux x64 平台包](https://github.com/Cyber-bike1949/LingXi1949/releases/download/remote-5.0.13/lingxi-remote-5.0.13-linux-x64.tar.gz)：解压后，在解压目录执行 `bash install.sh`。
+- [Windows x64 平台包](https://github.com/Cyber-bike1949/LingXi1949/releases/download/remote-5.0.13/lingxi-remote-5.0.13-win32-x64.tar.gz)：解压后，双击 `install.cmd`。
 
 两种方式都会进入同一个配置向导。
 
 ### 需要自定义安装位置或使用高级参数？
 
-安装前可通过环境变量 `LINGXI_REMOTE_HOME` 更换安装根目录，`LINGXI_REMOTE_VERSION` 指定已发布的版本（例如 `5.0.12`）。下载脚本名为 `install-remote.sh` / `install-remote.ps1`。
+安装前可通过环境变量 `LINGXI_REMOTE_HOME` 更换安装根目录，`LINGXI_REMOTE_VERSION` 指定已发布的版本（例如 `5.0.13`）。下载脚本名为 `install-remote.sh` / `install-remote.ps1`。
 
 开发目录可用 `node scripts/setup.mjs --agent ABSOLUTE_AGENT_PATH ...`；支持 `--role controller|target --home PATH --ticket-file FILE --name NAME --workdir PATH --shell PATH --ai codex|claude|both|none`。`--loopback true` 仅用于本机隔离验证。
 
@@ -161,13 +162,13 @@ Linux 严格 AI 模式需要预先安装 `bubblewrap`（Ubuntu：`sudo apt insta
 **Windows**：打开安装目录，双击 **`control.cmd`**。默认目录可直接粘贴到文件资源管理器地址栏：
 
 ```text
-%LOCALAPPDATA%\LingXiRemote\5.0.12
+%LOCALAPPDATA%\LingXiRemote\5.0.13
 ```
 
 **Linux**：在终端执行：
 
 ```bash
-bash ~/.local/share/lingxi-remote/5.0.12/control.sh
+bash ~/.local/share/lingxi-remote/5.0.13/control.sh
 ```
 
 如果安装时自定义了目录，就打开那个目录下的 `control.cmd` 或 `control.sh`。入口会自动使用安装时准备好的 Node.js。

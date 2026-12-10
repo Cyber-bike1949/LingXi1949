@@ -1,6 +1,6 @@
 {
   "name": "@lingxi1949/remote",
-  "version": "5.0.12",
+  "version": "5.0.13",
   "private": true,
   "type": "module",
   "engines": {
@@ -15,7 +15,7 @@
     "test": "node --test packages/lingxi-mcp/*.test.mjs",
     "test:e2e": "node packages/lingxi-mcp/e2e.mjs",
     "package": "node scripts/package-remote.mjs",
-    "test:installer": "node --test scripts/install-remote.test.mjs scripts/runtime.test.mjs"
+    "test:installer": "node --test scripts/install-remote.test.mjs scripts/runtime.test.mjs scripts/strict-ai-runtime.test.mjs"
   },
   "dependencies": {
     "@number0/iroh": "1.1.0"
