@@ -1,5 +1,5 @@
 import { BuiltinShortcutModal } from './ui/terminal/builtinShortcutModal';
-import { DEVICE_PAIRING_VIEW_TYPE, AddDeviceView } from './ui/home/addDeviceView';
+import { DEVICE_PAIRING_VIEW_TYPE } from './ui/home/addDeviceView';
 import type { View, WorkspaceLeaf } from 'obsidian';
 import { addIcon, FileSystemAdapter, MarkdownView, Modal, Notice, Plugin, TFile, normalizePath, requestUrl, setIcon, setTooltip } from 'obsidian';
 import * as nodeFs from 'fs';

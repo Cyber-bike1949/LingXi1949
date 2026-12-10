@@ -31,7 +31,7 @@ export const en: TranslationKeys = {
     install: "Install",
     copyGroup: "Copy to custom group",
     copy: "Copy",
-    targetHint: "Confirm the target operating system and shell before running. For WSL choose Linux. Existing installations may be upgraded.",
+    targetHint: "Confirm the target operating system and shell before running.",
     targetPlatform: "Target operating system",
     targetShell: "Target shell",
     unsupportedTarget: "Choose a supported operating system and shell.",
