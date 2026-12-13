@@ -1,3 +1,8 @@
+## [5.0.16] - 2026-12-13
+
+### Fixed
+- Prevent inherited letter spacing from distorting terminal character-width measurements.
+
 ## [5.0.15] - 2026-12-13
 
 ### Fixed
