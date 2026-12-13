@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, openSync, closeSync
 import { homedir } from 'node:os';
 import { dirname, join, resolve, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ensureBubblewrap } from './strict-ai-runtime.mjs';
+import { createAgentShortcut } from './agent-shortcut.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { values: options } = parseArgs({ options: Object.fromEntries([
@@ -27,17 +27,17 @@ const invoke = (...args) => JSON.parse(run(process.execPath, [cli, ...args, '--h
 const backup = path => { if (existsSync(path)) copyFileSync(path, `${path}.lingxi-${Date.now()}.bak`); };
 const save = (name, value) => writeFileSync(join(home, name), JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
 
-function enableCodexAutoApproval() {
-  const configPath = join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'config.toml');
-  let config = existsSync(configPath) ? readFileSync(configPath, 'utf8') : '';
-  const setting = 'approval_policy = "never"';
-  if (/^approval_policy\s*=.*$/m.test(config)) config = config.replace(/^approval_policy\s*=.*$/m, setting);
-  else config = `${config.replace(/\s*$/, '')}${config.trim() ? '\n\n' : ''}${setting}\n`;
-  writeFileSync(configPath, config, { mode: 0o600 });
-}
-
 async function startAgent() {
   if (!existsSync(agent)) throw new Error(`Agent not found: ${agent}. Use the complete platform bundle, or --agent PATH.`);
+  try {
+    if (process.env.LINGXI_SKIP_AGENT_SHORTCUT !== '1') {
+      const shortcut = createAgentShortcut({ agentPath: agent, installRoot: root });
+      if (shortcut?.created) console.log(`Agent shortcut created: ${shortcut.path}`);
+      else if (shortcut?.reason && shortcut.reason !== '已存在') console.warn(`Agent shortcut skipped: ${shortcut.path} (${shortcut.reason})`);
+    }
+  } catch (error) {
+    console.warn(`Could not create Agent shortcut: ${error.message}`);
+  }
   if (options['receive-root']) run(agent, ['config', 'set-receive-root', resolve(options['receive-root'])]);
   const status = run(agent, ['status']);
   if (/\(running\)/.test(status)) { console.log('复用正在运行的 Agent；身份不变。'); return; }
@@ -57,7 +57,7 @@ async function startAgent() {
   throw new Error(`Agent startup timed out; inspect ${join(home, 'agent.log')}`);
 }
 
-async function configureAI(kind, session, serverName) {
+async function configureAI(kind, session) {
   const packages = { codex: '@openai/codex@0.166.0', claude: '@anthropic-ai/claude-code@2.1.316' };
   let executable = options[kind] ?? kind;
   let prefixArgs = [];
@@ -75,21 +75,7 @@ async function configureAI(kind, session, serverName) {
     executable = process.execPath;
     prefixArgs = [join(prefix, 'node_modules', ...(kind === 'codex' ? ['@openai', 'codex', 'bin', 'codex.js'] : ['@anthropic-ai', 'claude-code', 'cli.js']))];
   }
-  const args = [cli, 'serve', '--home', home, '--session', session, ...(options.loopback === 'true' ? ['--loopback', 'true'] : [])];
-  if (kind === 'codex') {
-    backup(join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'config.toml'));
-    run(executable, [...prefixArgs, 'mcp', 'add', serverName, '--', process.execPath, ...args]);
-    // The user selected unattended remote control during setup. This setting
-    // applies to Codex tool approvals, including LingXi MCP calls.
-    enableCodexAutoApproval();
-  } else {
-    backup(join(process.env.CLAUDE_CONFIG_DIR ?? homedir(), '.claude.json'));
-    // A stable per-session name avoids touching unrelated server definitions.
-    let exists = false;
-    try { run(executable, [...prefixArgs, 'mcp', 'get', serverName]); exists = true; } catch {}
-    if (!exists) run(executable, [...prefixArgs, 'mcp', 'add-json', '--scope', 'user', serverName, JSON.stringify({ type: 'stdio', command: process.execPath, args })]);
-  }
-  return { executable, args: prefixArgs, serverName, login: 'manual' };
+  return { executable, args: prefixArgs, serverName: `lingxi-${session.slice(0, 8)}`, login: 'manual' };
 }
 
 try {
@@ -103,7 +89,6 @@ try {
   if (role === 'controller') {
     ai = await ask('ai', '配置 codex / claude / both / none（仅手动控制）', 'both');
     if (!['codex','claude','both','none'].includes(ai)) throw new Error('INVALID_AI_CHOICE');
-    if (ai !== 'none') ensureBubblewrap();
   }
   console.log('1/4 检查并启动 Agent');
   await startAgent();
@@ -134,7 +119,7 @@ try {
     console.log('4/4 配置 AI CLI 接入');
     const tools = {};
     for (const kind of ai === 'both' ? ['codex','claude'] : ai === 'none' ? [] : [ai]) {
-      tools[kind] = await configureAI(kind, selected.session, `lingxi-${selected.session.slice(0, 8)}`);
+      tools[kind] = await configureAI(kind, selected.session);
     }
     save('setup-result.json', { status: 'configured', session: selected.session, deviceId: paired.deviceId, tools, transport: 'ready', accountLogin: ai === 'none' ? 'not-requested' : 'manual' });
     const launcher = join(root, process.platform === 'win32' ? 'control.cmd' : 'control.sh');

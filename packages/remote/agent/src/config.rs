@@ -88,8 +88,14 @@ impl Config {
     /// PowerShell has no login-shell concept and reads its profile either way.
     pub fn default_shell() -> ShellConfig {
         if cfg!(windows) {
+            let system_root = std::env::var_os("SystemRoot")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
             ShellConfig {
-                program: "powershell.exe".into(),
+                program: system_root
+                    .join("System32/WindowsPowerShell/v1.0/powershell.exe")
+                    .to_string_lossy()
+                    .into_owned(),
                 args: vec![],
             }
         } else {
@@ -385,7 +391,9 @@ mod tests {
     #[cfg(windows)]
     fn powershell_takes_no_login_flag() {
         let shell = Config::default_shell();
-        assert_eq!(shell.program, "powershell.exe");
+        let program = Path::new(&shell.program);
+        assert!(program.is_absolute());
+        assert!(program.is_file());
         assert!(shell.args.is_empty());
     }
 

@@ -1,5 +1,11 @@
 # Remote Product Changelog
 
+## [5.0.14] - 2026-12-14
+
+- Run Codex and Claude in the user's native environment with per-launch LingXi MCP configuration, preserving their existing login state and conversation history without Bubblewrap.
+- Create a Windows desktop shortcut and a Linux home-directory shortcut for the Agent.
+- Use an absolute Windows PowerShell path for the Agent's default shell.
+
 ## [5.0.13] - 2026-12-10
 
 - Check and install Bubblewrap while configuring strict AI on Linux, and verify that the user-namespace sandbox can actually start before completing setup.

@@ -14,9 +14,9 @@ try {
   const agent = process.env.LINGXI_AGENT_BINARY ?? `agent/target/release/lingxi1949${platform === 'win32' ? '.exe' : ''}`;
   await copyFile(agent, join(stage, 'bin', `lingxi1949${platform === 'win32' ? '.exe' : ''}`));
   await chmod(join(stage, 'bin', `lingxi1949${platform === 'win32' ? '.exe' : ''}`), 0o755);
-  for (const file of ['cli.mjs','manual.mjs','service.mjs','store.mjs','protocol.mjs','ai-bridge.mjs','mcp-socket-proxy.mjs','strict-ai.mjs','terminal-binding.mjs']) await copyFile(`packages/lingxi-mcp/${file}`, join(stage, 'packages/lingxi-mcp', file));
+  for (const file of ['cli.mjs','manual.mjs','service.mjs','store.mjs','protocol.mjs','ai-launcher.mjs','terminal-binding.mjs']) await copyFile(`packages/lingxi-mcp/${file}`, join(stage, 'packages/lingxi-mcp', file));
   await cp('packages/remote-sdk/dist', join(stage, 'packages/remote-sdk/dist'), { recursive: true });
-  for (const file of ['setup.sh','setup.ps1','setup.mjs','strict-ai-runtime.mjs','install-remote.sh','install-remote.ps1']) await copyFile(`scripts/${file}`, join(stage, 'scripts', file));
+  for (const file of ['setup.sh','setup.ps1','setup.mjs','agent-shortcut.mjs','install-remote.sh','install-remote.ps1']) await copyFile(`scripts/${file}`, join(stage, 'scripts', file));
   for (const file of ['LICENSE','README.md','REMOTE_TASKS.md','install.sh','install.cmd','control.sh','control.cmd','package-lock.json']) await copyFile(file, join(stage, file));
   await chmod(join(stage, 'install.sh'), 0o755);
   await chmod(join(stage, 'control.sh'), 0o755);

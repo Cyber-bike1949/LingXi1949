@@ -11,11 +11,12 @@ import { TaskService } from './service.mjs';
 import { serveStdio } from './protocol.mjs';
 import { runManual, shell } from './manual.mjs';
 import { createInterface } from 'node:readline/promises';
-import { launchStrictAi } from './strict-ai.mjs';
+import { launchBoundAi } from './ai-launcher.mjs';
 import { announceAiBinding, clearAiBinding } from './terminal-binding.mjs';
 
 const args = process.argv.slice(2);
 const command = args.shift();
+const aiArgs = command === 'codex' || command === 'claude' ? args.splice(0) : [];
 const options = {};
 while (args.length) {
   const key = args.shift();
@@ -216,7 +217,7 @@ async function main() {
         ...setupResult, status: 'configured', session: id, deviceId: device.nodeId,
         activeBinding: { session: id, deviceId: device.nodeId, workDir: binding.workDir, shell: binding.shell }, transport: 'ready',
       });
-      process.stdout.write(`AI 已固定到“${device.name}”的 ${binding.workDir}。请运行 control.sh codex 或 control.sh claude 启动严格远端 AI。\n`);
+      process.stdout.write(`AI 已固定到“${device.name}”的 ${binding.workDir}。请运行 control.sh codex 或 control.sh claude 启动 AI。\n`);
     } finally { reader.close(); }
     return;
   }
@@ -226,7 +227,7 @@ async function main() {
     if (!device) throw new Error('INVALID_SESSION: AI binding device is missing');
     announceAiBinding(process.stdout, { ...binding, ticket: device.ticket });
     try {
-      await launchStrictAi({ kind: command, home, session: binding.session, cli: fileURLToPath(import.meta.url) });
+      await launchBoundAi({ kind: command, home, session: binding.session, cli: fileURLToPath(import.meta.url), cliArgs: aiArgs });
     } finally {
       clearAiBinding(process.stdout);
     }

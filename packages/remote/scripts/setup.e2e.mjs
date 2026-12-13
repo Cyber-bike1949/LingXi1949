@@ -13,7 +13,7 @@ const home = join(root, 'controller-profile');
 async function environment(name) {
   const config = join(root, name); const runtime = join(root, `${name}-runtime`);
   await mkdir(config); await mkdir(runtime, {mode:0o700});
-  const env = { ...process.env, XDG_CONFIG_HOME: config, APPDATA: config, LOCALAPPDATA: config, XDG_RUNTIME_DIR: runtime };
+  const env = { ...process.env, XDG_CONFIG_HOME: config, APPDATA: config, LOCALAPPDATA: config, XDG_RUNTIME_DIR: runtime, LINGXI_SKIP_AGENT_SHORTCUT: '1' };
   environments.push(env); return env;
 }
 const run = (env, ...args) => exec(process.execPath, [setup, '--agent', agent, '--loopback', 'true', ...args], {env, timeout:90000});
