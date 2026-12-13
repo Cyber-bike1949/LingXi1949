@@ -295,6 +295,7 @@ export class TerminalInstance {
         cursorStyle: this.options.cursorStyle ?? 'block',
         fontSize: this.currentFontSize,
         fontFamily: this.options.fontFamily ?? 'Consolas, "Courier New", monospace',
+        letterSpacing: 0,
         theme: this.getTheme(),
         scrollback: this.options.scrollback ?? 1000,
         allowTransparency: this.shouldUseTransparentTerminalBackground(),
