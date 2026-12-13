@@ -1,5 +1,5 @@
 import { BuiltinShortcutModal } from './ui/terminal/builtinShortcutModal';
-import { DEVICE_PAIRING_VIEW_TYPE } from './ui/home/addDeviceView';
+import { AddDeviceView, DEVICE_PAIRING_VIEW_TYPE } from './ui/home/addDeviceView';
 import type { View, WorkspaceLeaf } from 'obsidian';
 import { addIcon, FileSystemAdapter, MarkdownView, Modal, Notice, Plugin, TFile, normalizePath, requestUrl, setIcon, setTooltip } from 'obsidian';
 import * as nodeFs from 'fs';
@@ -679,6 +679,10 @@ export default class TerminalPlugin extends Plugin {
     this.registerView(
       DEVICE_HOME_VIEW_TYPE,
       (leaf: WorkspaceLeaf) => new DeviceHomeView(leaf, this),
+    );
+    this.registerView(
+      DEVICE_PAIRING_VIEW_TYPE,
+      (leaf: WorkspaceLeaf) => new AddDeviceView(leaf, this),
     );
 
     // Register all commands

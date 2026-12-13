@@ -1,3 +1,8 @@
+## [5.0.15] - 2026-12-13
+
+### Fixed
+- Register the device pairing view so the Add Device page opens instead of being marked inactive.
+
 ## [5.0.14] - 2026-12-10
 
 ### Changed
